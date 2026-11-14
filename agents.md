@@ -1,0 +1,154 @@
+# SENTRIX AI — Multi-Agent Architecture & LangGraph Specification
+
+## 1. Overview of Autonomous Agents in SENTRIX AI
+
+In SENTRIX AI, autonomous agent workflows are orchestrated via **LangGraph**. The platform enforces bounded, deterministic, and auditable pipelines where each agent operates with distinct responsibility boundaries and structured JSON schema outputs.
+
+> [!IMPORTANT]
+> **Human-in-the-Loop Requirement**: SENTRIX AI operates strictly under human oversight. Automated response recommendations (such as firewall isolation, credential resets, or endpoint quarantines) are classified as simulated mitigation plans and require explicit human analyst authorization before being marked approved.
+
+```text
+Incoming Security Alert / Batch
+              │
+              ▼
+    ┌────────────────────┐
+    │    Triage Agent    │
+    │  - De-duplicate    │
+    │  - Severity Score  │
+    │  - MITRE Mapping   │
+    └─────────┬──────────┘
+              │ [Incident Created / Escalated]
+              ▼
+    ┌────────────────────┐      ┌─────────────────────────────┐
+    │Investigation Agent │<────>│ FAISS RAG Knowledge Base    │
+    │  - Timeline Corr.  │      │ - MITRE Techniques          │
+    │  - Evidence Gather │      │ - Curated Playbooks         │
+    │  - Hypothesis Gen. │      │ - Threat Intel Feeds        │
+    └─────────┬──────────┘      └─────────────────────────────┘
+              │ [Investigative Dossier]
+              ▼
+    ┌────────────────────┐
+    │  Response Agent    │
+    │  - Containment     │
+    │  - Eradication     │
+    │  - Recovery Steps  │
+    └─────────┬──────────┘
+              │
+              ▼
+    ┌──────────────────────────────────────────────┐
+    │      Human Analyst Authorization Gate        │
+    │ [Approve Plan] [Modify Plan] [Reject Plan]   │
+    └──────────────────────────────────────────────┘
+```
+
+---
+
+## 2. Agent Specifications
+
+### 2.1 Triage Agent
+- **Purpose**: Rapidly assess incoming raw security events, suppress false positives, assign severity, and synthesize an incident draft.
+- **Trigger**: New security event stream exceeding rule thresholds or manual triage request.
+- **Tools**:
+  - `query_event_history`: Looks up historical frequency of similar signature matches from the source IP.
+  - `calculate_risk_score`: Heuristic baseline combining event volume, target asset criticality, and signature severity.
+- **Output Schema**:
+  ```json
+  {
+    "severity": "CRITICAL | HIGH | MEDIUM | LOW | INFO",
+    "attack_category": "INITIAL_ACCESS | CREDENTIAL_ACCESS | PERSISTENCE | ...",
+    "mitre_technique_id": "T1110.001",
+    "confidence_score": 0.94,
+    "triage_summary": "High volume of failed SSH login attempts detected against production bastion host (10.0.1.15). Pattern is consistent with credential stuffing.",
+    "escalate_to_incident": true
+  }
+  ```
+
+### 2.2 Investigation Agent
+- **Purpose**: Deep-dive analysis of an active incident. Correlates multi-source telemetry, formulates competing hypotheses, and retrieves relevant defensive playbooks.
+- **Trigger**: Incident status enters `INVESTIGATING` or analyst clicks "Run AI Investigation".
+- **Tools**:
+  - `search_rag_knowledge`: Semantic query against FAISS vector store containing MITRE ATT&CK techniques, CVEs, and defensive playbooks.
+  - `correlate_ip_reputation`: Checks simulated threat intelligence indicators for known adversary infrastructure.
+  - `aggregate_event_timeline`: Builds an ordered forensic timeline of related events within the target time window.
+- **Output Schema**:
+  ```json
+  {
+    "hypotheses": [
+      {
+        "rank": 1,
+        "title": "Automated brute-force attack succeeded with weak credentials",
+        "confidence": 0.88,
+        "supporting_evidence": ["120 failed auth attempts followed by 1 successful session", "Outbound beacon initiated 45s later"],
+        "contradictory_evidence": []
+      }
+    ],
+    "rag_citations": [
+      {
+        "document_id": "doc_mitre_t1110",
+        "title": "MITRE ATT&CK T1110: Brute Force",
+        "relevance_score": 0.92
+      }
+    ],
+    "investigation_notes": "Forensic timeline confirms initial ingress via port 22...",
+    "identified_gaps": ["Flow logs for VPC subnet 10.0.2.0/24 were disabled during event"]
+  }
+  ```
+
+### 2.3 Response Recommendation Agent
+- **Purpose**: Formulate structured, actionable containment, eradication, and recovery recommendations aligned with NIST SP 800-61r2.
+- **Trigger**: Investigation completed with verified threat hypotheses.
+- **Output Schema**:
+  ```json
+  {
+    "containment_steps": [
+      {
+        "step": 1,
+        "action": "SIMULATED_FIREWALL_BLOCK",
+        "target": "198.51.100.42",
+        "description": "Block adversarial source IP at edge firewall (simulated rule update)",
+        "risk_level": "LOW",
+        "requires_human_approval": true
+      }
+    ],
+    "eradication_steps": [
+      {
+        "step": 2,
+        "action": "REVOKE_SESSION",
+        "target": "user_svc_deploy",
+        "description": "Terminate active SSH sessions and rotate deploy key pair",
+        "risk_level": "MEDIUM",
+        "requires_human_approval": true
+      }
+    ],
+    "recovery_steps": [
+      {
+        "step": 3,
+        "action": "VERIFY_INTEGRITY",
+        "target": "host_bastion_01",
+        "description": "Scan system binaries against golden checksum manifest",
+        "risk_level": "LOW",
+        "requires_human_approval": true
+      }
+    ],
+    "overall_impact_assessment": "Minimal service disruption; target is an ingress jump box."
+  }
+  ```
+
+---
+
+## 3. LangGraph Workflow Implementation Details
+
+The agents are implemented in Python using LangGraph StateGraph:
+- `InvestigationState` TypedDict holds:
+  - `incident_id`: string
+  - `events`: List[SecurityEvent]
+  - `triage_result`: Optional[TriageResult]
+  - `rag_context`: List[RetrievedChunk]
+  - `investigation_result`: Optional[InvestigationResult]
+  - `response_plan`: Optional[ResponsePlan]
+  - `current_step`: string
+  - `errors`: List[str]
+
+### Fallback & Offline Resilience
+When external LLM API keys (`OPENROUTER_API_KEY`) are not provided, SENTRIX AI includes an intelligent deterministic rule-based heuristic AI engine that executes the full graph, extracts matching FAISS knowledge vectors, and produces high-fidelity, grounded cybersecurity triage and investigation results without failing.
+

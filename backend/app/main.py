@@ -1,0 +1,118 @@
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+import logging
+from fastapi import FastAPI, Request, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.agents.router import router as agents_router
+from app.assistant.router import router as assistant_router
+from app.auth.router import router as auth_router
+from app.core.config import settings
+from app.core.exceptions import SentrixException
+from app.core.logging import setup_logging
+from app.events.router import router as events_router
+from app.incidents.router import router as incidents_router
+from app.knowledge.router import router as knowledge_router
+from app.realtime.router import router as realtime_router
+from app.reports.router import router as reports_router
+
+logger = logging.getLogger("sentrix.main")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Setup structured JSON logging
+    setup_logging(debug=settings.APP_DEBUG)
+    logger.info(f"Starting {settings.APP_NAME} [Environment: {settings.APP_ENV}]")
+
+    # Pre-load vector store instance and index
+    try:
+        from app.ai.vector_store import FAISSVectorStore
+        store = FAISSVectorStore.get_instance()
+        logger.info(f"RAG Vector Store initialized with {len(store.metadata)} indexed chunks.")
+    except Exception as e:
+        logger.warning(f"RAG vector store initialization note: {e}")
+
+    yield
+
+    logger.info(f"Shutting down {settings.APP_NAME}")
+
+
+app = FastAPI(
+    title=settings.APP_NAME,
+    description="Production-grade AI-augmented Security Operations Center (SOC) platform",
+    version="1.0.0",
+    docs_url="/api/docs",
+    redoc_url="/api/redoc",
+    openapi_url="/api/openapi.json",
+    lifespan=lifespan
+)
+
+# CORS Middleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# Global Exception Handler
+@app.exception_handler(SentrixException)
+async def sentrix_exception_handler(request: Request, exc: SentrixException):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "error": {
+                "code": exc.code,
+                "message": exc.detail,
+                "timestamp": datetime.now(timezone.utc).isoformat()
+            }
+        },
+        headers=exc.headers
+    )
+
+
+@app.exception_handler(Exception)
+async def global_unhandled_exception_handler(request: Request, exc: Exception):
+    logger.exception(f"Unhandled server error on {request.method} {request.url.path}: {exc}")
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={
+            "error": {
+                "code": "INTERNAL_SERVER_ERROR",
+                "message": "An unexpected server error occurred in SENTRIX AI backend.",
+                "timestamp": datetime.now(timezone.utc).isoformat()
+            }
+        }
+    )
+
+
+# Health & Readiness Endpoints
+@app.get("/health", tags=["System Health"])
+@app.get("/api/v1/health", tags=["System Health"])
+async def health_check():
+    return {
+        "status": "healthy",
+        "app": settings.APP_NAME,
+        "environment": settings.APP_ENV,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "ai_provider": settings.AI_PROVIDER,
+        "version": "1.0.0"
+    }
+
+
+# Include Routers
+app.include_router(auth_router, prefix=settings.API_V1_PREFIX)
+app.include_router(events_router, prefix=settings.API_V1_PREFIX)
+app.include_router(incidents_router, prefix=settings.API_V1_PREFIX)
+app.include_router(agents_router, prefix=settings.API_V1_PREFIX)
+app.include_router(knowledge_router, prefix=settings.API_V1_PREFIX)
+app.include_router(assistant_router, prefix=settings.API_V1_PREFIX)
+app.include_router(reports_router, prefix=settings.API_V1_PREFIX)
+# Include WebSockets at both /ws and /api/v1/ws for reverse proxy convenience
+app.include_router(realtime_router, prefix=settings.API_V1_PREFIX)
+app.include_router(realtime_router)
+

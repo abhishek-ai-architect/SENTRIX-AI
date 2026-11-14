@@ -1,0 +1,204 @@
+services:
+  # 1. PostgreSQL 16 Relational Database
+  postgres:
+    image: postgres:16-alpine
+    container_name: sentrix_postgres
+    restart: unless-stopped
+    networks:
+      - sentrix_network
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-sentrix}
+      POSTGRES_USER: ${POSTGRES_USER:-sentrix}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sentrix_dev_password_change_me}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sentrix} -d ${POSTGRES_DB:-sentrix}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  # 2. Redis 7 Broker & Live Event Pub/Sub
+  redis:
+    image: redis:7-alpine
+    container_name: sentrix_redis
+    restart: unless-stopped
+    networks:
+      - sentrix_network
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 3s
+
+  # 3. Dedicated Alembic Database Migration Job
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: sentrix_migrate
+    networks:
+      - sentrix_network
+    command: sh -c "python scripts/wait_for_db.py && alembic upgrade head"
+    environment:
+      - DATABASE_URL=${DATABASE_URL:-postgresql+asyncpg://sentrix:sentrix_dev_password_change_me@postgres:5432/sentrix}
+      - DATABASE_URL_SYNC=postgresql+psycopg2://sentrix:sentrix_dev_password_change_me@postgres:5432/sentrix
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  # 4. Idempotent Admin Bootstrap & Knowledge Seeding Job
+  bootstrap_admin:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: sentrix_bootstrap_admin
+    networks:
+      - sentrix_network
+    command: sh -c "python scripts/wait_for_db.py && python scripts/bootstrap_admin.py && python scripts/seed_knowledge.py"
+    environment:
+      - DATABASE_URL=${DATABASE_URL:-postgresql+asyncpg://sentrix:sentrix_dev_password_change_me@postgres:5432/sentrix}
+      - INITIAL_ADMIN_USERNAME=${INITIAL_ADMIN_USERNAME:-admin}
+      - INITIAL_ADMIN_EMAIL=${INITIAL_ADMIN_EMAIL:-admin@sentrix.local}
+      - INITIAL_ADMIN_PASSWORD=${INITIAL_ADMIN_PASSWORD:-AdminSecurePassword2026!}
+      - RAG_INDEX_PATH=/app/data/faiss
+    volumes:
+      - faiss_data:/app/data/faiss
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
+  # 5. FastAPI Core Application Service
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: sentrix_backend
+    restart: unless-stopped
+    networks:
+      - sentrix_network
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    environment:
+      - APP_ENV=${APP_ENV:-development}
+      - APP_NAME=SENTRIX AI
+      - DATABASE_URL=${DATABASE_URL:-postgresql+asyncpg://sentrix:sentrix_dev_password_change_me@postgres:5432/sentrix}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
+      - CELERY_BROKER_URL=${CELERY_BROKER_URL:-redis://redis:6379/1}
+      - CELERY_RESULT_BACKEND=${CELERY_RESULT_BACKEND:-redis://redis:6379/2}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-sentrix_super_secret_jwt_signing_key_replace_in_prod_at_least_32_chars}
+      - AI_PROVIDER=${AI_PROVIDER:-mock}
+      - AI_MODEL=${AI_MODEL:-meta-llama/llama-3.1-70b-instruct}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - RAG_INDEX_PATH=/app/data/faiss
+    volumes:
+      - faiss_data:/app/data/faiss
+    depends_on:
+      bootstrap_admin:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # 6. Celery Background Worker
+  celery_worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: sentrix_celery_worker
+    restart: unless-stopped
+    networks:
+      - sentrix_network
+    command: celery -A app.workers.celery_app.celery_app worker --loglevel=info --concurrency=4
+    environment:
+      - DATABASE_URL=${DATABASE_URL:-postgresql+asyncpg://sentrix:sentrix_dev_password_change_me@postgres:5432/sentrix}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
+      - CELERY_BROKER_URL=${CELERY_BROKER_URL:-redis://redis:6379/1}
+      - CELERY_RESULT_BACKEND=${CELERY_RESULT_BACKEND:-redis://redis:6379/2}
+      - RAG_INDEX_PATH=/app/data/faiss
+      - AI_PROVIDER=${AI_PROVIDER:-mock}
+      - AI_MODEL=${AI_MODEL:-meta-llama/llama-3.1-70b-instruct}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+    volumes:
+      - faiss_data:/app/data/faiss
+    depends_on:
+      backend:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # 7. Celery Beat Periodic Scheduler
+  celery_beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: sentrix_celery_beat
+    restart: unless-stopped
+    networks:
+      - sentrix_network
+    command: celery -A app.workers.celery_app.celery_app beat --loglevel=info
+    environment:
+      - DATABASE_URL=${DATABASE_URL:-postgresql+asyncpg://sentrix:sentrix_dev_password_change_me@postgres:5432/sentrix}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
+      - CELERY_BROKER_URL=${CELERY_BROKER_URL:-redis://redis:6379/1}
+      - CELERY_RESULT_BACKEND=${CELERY_RESULT_BACKEND:-redis://redis:6379/2}
+    depends_on:
+      backend:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # 8. React 19 Frontend Web Application
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: sentrix_frontend
+    restart: unless-stopped
+    networks:
+      - sentrix_network
+    depends_on:
+      - backend
+
+  # 9. Unified Reverse Proxy (Nginx)
+  reverse_proxy:
+    build:
+      context: ./reverse_proxy
+      dockerfile: Dockerfile
+    container_name: sentrix_reverse_proxy
+    restart: unless-stopped
+    networks:
+      - sentrix_network
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    depends_on:
+      - backend
+      - frontend
+
+networks:
+  sentrix_network:
+    name: sentrix_network
+    driver: bridge
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  faiss_data:
+    driver: local
+

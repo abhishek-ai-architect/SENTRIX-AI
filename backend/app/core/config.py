@@ -1,0 +1,78 @@
+import os
+from typing import List, Optional
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, field_validator
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False
+    )
+
+    APP_ENV: str = "development"
+    APP_NAME: str = "SENTRIX AI"
+    APP_DEBUG: bool = False
+    API_V1_PREFIX: str = "/api/v1"
+
+    # Database
+    DATABASE_URL: str = Field(
+        default="postgresql+asyncpg://sentrix:sentrix_dev_password_change_me@postgres:5432/sentrix"
+    )
+    # Sync fallback for Alembic
+    DATABASE_URL_SYNC: Optional[str] = None
+
+    @field_validator("DATABASE_URL_SYNC", mode="before")
+    @classmethod
+    def assemble_sync_db_url(cls, v: Optional[str], info) -> str:
+        if v:
+            return v
+        db_url = info.data.get("DATABASE_URL", "")
+        if db_url.startswith("postgresql+asyncpg://"):
+            return db_url.replace("postgresql+asyncpg://", "postgresql+psycopg2://")
+        elif db_url.startswith("sqlite+aiosqlite://"):
+            return db_url.replace("sqlite+aiosqlite://", "sqlite://")
+        return db_url or "postgresql+psycopg2://sentrix:sentrix_dev_password_change_me@postgres:5432/sentrix"
+
+    # Redis & Celery
+    REDIS_URL: str = "redis://redis:6379/0"
+    CELERY_BROKER_URL: str = "redis://redis:6379/1"
+    CELERY_RESULT_BACKEND: str = "redis://redis:6379/2"
+
+    # Security & JWT
+    JWT_SECRET_KEY: str = "sentrix_super_secret_jwt_signing_key_replace_in_prod_at_least_32_chars"
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    REMEMBER_ME_EXPIRE_DAYS: int = 30
+    COOKIE_SECURE: bool = False  # Set to True in HTTPS production
+    COOKIE_SAMESITE: str = "lax"
+    COOKIE_DOMAIN: Optional[str] = None
+
+    # Initial Admin Bootstrap
+    INITIAL_ADMIN_USERNAME: str = "admin"
+    INITIAL_ADMIN_EMAIL: str = "admin@sentrix.local"
+    INITIAL_ADMIN_PASSWORD: str = "AdminSecurePassword2026!"
+
+    # AI & RAG Configuration
+    AI_PROVIDER: str = "mock"  # "mock", "openrouter", "ollama", "openai"
+    AI_MODEL: str = "meta-llama/llama-3.1-70b-instruct"
+    OPENROUTER_API_KEY: Optional[str] = None
+    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    RAG_VECTOR_BACKEND: str = "faiss"
+    RAG_INDEX_PATH: str = "/app/data/faiss"
+
+    # CORS
+    CORS_ORIGINS: List[str] = [
+        "http://localhost:5173",
+        "http://localhost:3000",
+        "http://localhost:80",
+        "http://127.0.0.1:5173",
+        "http://127.0.0.1:80",
+    ]
+
+
+settings = Settings()
+
