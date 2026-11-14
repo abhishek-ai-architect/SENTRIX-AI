@@ -71,8 +71,8 @@ export const Sidebar: React.FC = () => {
       <div>
         <div className="flex h-16 items-center justify-between px-4 border-b border-white/[0.06]">
           <div className="flex items-center gap-3 overflow-hidden">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-indigo-700 flex items-center justify-center shadow-lg shadow-indigo-600/30 shrink-0">
-              <Shield className="w-5 h-5 text-white" />
+            <div className="w-9 h-9 rounded-xl overflow-hidden flex items-center justify-center shadow-lg shadow-indigo-600/20 shrink-0 border border-white/10 bg-black/40">
+              <img src="/logo.png" alt="SENTRIX AI" className="w-full h-full object-cover" />
             </div>
             {!sidebarCollapsed && (
               <div className="flex flex-col">

@@ -1,13 +1,18 @@
-# SENTRIX AI — Autonomous Security Operations Center (SOC)
+<div align="center">
+  <img src="docs/assets/logo.png" alt="SENTRIX AI — Neon Orbital Shield Emblem" width="180" />
+  <h1>SENTRIX AI</h1>
+  <p><strong>Autonomous AI-Augmented Security Operations Center (SOC)</strong></p>
+  <p><em>Enterprise-grade incident triage, multi-agent LangGraph investigations, FAISS vector RAG, real-time WebSocket distribution, and Apple-inspired dark graphite UI.</em></p>
 
-> **Production-grade AI-augmented cybersecurity operations platform with LangGraph multi-agent triage, FAISS vector RAG, real-time WebSocket telemetry, and an Apple-inspired dark graphite interface.**
-
-[![Docker Compose](https://img.shields.io/badge/Docker%20Compose-v2-blue?logo=docker)](compose.yaml)
-[![React 19](https://img.shields.io/badge/React-19.0-61DAFB?logo=react)](frontend/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi)](backend/)
-[![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python)](backend/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791?logo=postgresql)](compose.yaml)
-[![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis)](compose.yaml)
+  <p>
+    <a href="compose.yaml"><img src="https://img.shields.io/badge/Docker%20Compose-v2-blue?logo=docker" alt="Docker Compose" /></a>
+    <a href="frontend/"><img src="https://img.shields.io/badge/React-19.0-61DAFB?logo=react" alt="React 19" /></a>
+    <a href="backend/"><img src="https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi" alt="FastAPI" /></a>
+    <a href="backend/"><img src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python" alt="Python 3.12" /></a>
+    <a href="compose.yaml"><img src="https://img.shields.io/badge/PostgreSQL-16-336791?logo=postgresql" alt="PostgreSQL 16" /></a>
+    <a href="compose.yaml"><img src="https://img.shields.io/badge/Redis-7-DC382D?logo=redis" alt="Redis 7" /></a>
+  </p>
+</div>
 
 ---
 

@@ -11,8 +11,8 @@ export const AuthLayout: React.FC = () => {
 
       {/* Brand Header */}
       <div className="flex flex-col items-center mb-8 z-10 text-center">
-        <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-600 to-indigo-500 flex items-center justify-center shadow-xl shadow-indigo-600/30 mb-3 border border-indigo-400/30">
-          <Shield className="w-6 h-6 text-white" />
+        <div className="w-16 h-16 rounded-2xl overflow-hidden flex items-center justify-center shadow-2xl shadow-indigo-500/30 mb-3 border border-white/10 bg-black/40">
+          <img src="/logo.png" alt="SENTRIX AI" className="w-full h-full object-cover" />
         </div>
         <h1 className="text-xl font-bold tracking-wider text-white">SENTRIX AI</h1>
         <p className="text-xs text-neutral-400 mt-1">Autonomous Security Operations Center</p>
