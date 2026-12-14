@@ -6,6 +6,7 @@ import uuid
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.llm_client import LLMClient
 from app.ai.workflows.graph import run_investigation_workflow
 from app.ai.workflows.state import InvestigationState
 from app.core.config import settings
@@ -34,7 +35,7 @@ class AgentService:
 
         # Create AgentRun record
         run_id = f"run_{uuid.uuid4().hex[:12]}"
-        model = model_override or settings.AI_MODEL
+        model = model_override or await LLMClient.active_model_label()
         start_time = time.time()
 
         initial_state: InvestigationState = {

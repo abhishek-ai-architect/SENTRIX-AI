@@ -58,13 +58,15 @@ class AssistantService:
         if not session or session.user_id != user.id:
             raise NotFoundException("Chat session not found")
 
+        active_model = await LLMClient.active_model_label()
+
         # 1. Store user message
         user_msg = ChatMessage(
             id=uuid.uuid4(),
             session_id=session.id,
             role="user",
             content=content,
-            model=settings.AI_MODEL
+            model=active_model
         )
         db.add(user_msg)
 
@@ -110,7 +112,7 @@ class AssistantService:
         )
 
         # 5. Invoke LLM or Fallback
-        response_text = await LLMClient.generate_response(system_prompt, user_prompt)
+        response_text = await LLMClient.generate_response(system_prompt, user_prompt, temperature=0.3, json_mode=False)
 
         # If LLM returned raw JSON, make it readable markdown for chat
         try:
@@ -134,7 +136,7 @@ class AssistantService:
             role="assistant",
             content=response_text,
             citations=citations,
-            model=settings.AI_MODEL
+            model=active_model
         )
         db.add(assistant_msg)
 

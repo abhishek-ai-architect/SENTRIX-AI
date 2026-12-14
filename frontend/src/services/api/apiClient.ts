@@ -5,6 +5,9 @@ import {
   DashboardMetrics,
   Incident,
   KnowledgeDocument,
+  LlmLiveModelsResponse,
+  LlmProvidersResponse,
+  LlmSaveTestResult,
   PaginatedResult,
   Report,
   SecurityEvent,
@@ -294,6 +297,35 @@ class ApiClient {
     return this.request<Report>('/reports/generate', {
       method: 'POST',
       body: JSON.stringify({ incident_id: incidentId, report_type: reportType, custom_title: customTitle }),
+    });
+  }
+
+  // --- LLM Providers & Models ---
+  async getLlmProviders(): Promise<LlmProvidersResponse> {
+    return this.request<LlmProvidersResponse>('/llm/providers');
+  }
+
+  async saveAndTestLlmProvider(
+    providerId: string,
+    payload: { model: string; api_key?: string; base_url?: string; activate?: boolean }
+  ): Promise<LlmSaveTestResult> {
+    return this.request<LlmSaveTestResult>(`/llm/providers/${encodeURIComponent(providerId)}/save-test`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async deleteLlmProviderConfig(providerId: string): Promise<void> {
+    await this.request(`/llm/providers/${encodeURIComponent(providerId)}`, { method: 'DELETE' });
+  }
+
+  async getLiveLlmModels(
+    providerId: string,
+    payload: { api_key?: string; base_url?: string } = {}
+  ): Promise<LlmLiveModelsResponse> {
+    return this.request<LlmLiveModelsResponse>(`/llm/providers/${encodeURIComponent(providerId)}/models/live`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
   }
 }

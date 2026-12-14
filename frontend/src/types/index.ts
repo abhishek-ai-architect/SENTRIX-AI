@@ -192,3 +192,84 @@ export interface PaginatedResult<T> {
 }
 
 export type ConnectionState = 'CONNECTING' | 'CONNECTED' | 'RECONNECTING' | 'DISCONNECTED';
+
+// --- LLM Providers & Models (Settings > AI Models) ---
+export type LlmTier = 'free' | 'budget' | 'standard' | 'premium';
+export type LlmCapability = 'json_mode' | 'tools' | 'reasoning' | 'vision' | 'long_context' | 'fast';
+export type LlmProviderStatus = 'NOT_CONFIGURED' | 'CONFIGURED' | 'FAILED' | 'UNTESTED';
+
+export interface LlmModel {
+  id: string;
+  name: string;
+  context_window: number | null;
+  input_cost_per_m: number | null;
+  output_cost_per_m: number | null;
+  tier: LlmTier | null;
+  capabilities: LlmCapability[];
+  recommended: boolean;
+  description: string;
+  source: 'catalog' | 'live';
+}
+
+export interface LlmProviderConfigState {
+  status: LlmProviderStatus;
+  model: string | null;
+  api_key_masked: string | null;
+  has_api_key: boolean;
+  base_url: string | null;
+  is_active: boolean;
+  last_tested_at: string | null;
+  last_test_latency_ms: number | null;
+  last_error: string | null;
+}
+
+export interface LlmProvider {
+  id: string;
+  name: string;
+  description: string;
+  requires_api_key: boolean;
+  api_key_placeholder: string;
+  api_key_url: string;
+  default_base_url: string | null;
+  base_url_configurable: boolean;
+  supports_live_catalog: boolean;
+  live_catalog_requires_key: boolean;
+  free_tier_note: string;
+  env_key_detected: boolean;
+  models: LlmModel[];
+  config: LlmProviderConfigState;
+}
+
+export interface LlmActiveRuntime {
+  provider: string;
+  provider_name: string;
+  model: string;
+  source: 'database' | 'environment' | 'default';
+  api_key_masked: string | null;
+}
+
+export interface LlmProvidersResponse {
+  active: LlmActiveRuntime;
+  providers: LlmProvider[];
+}
+
+export interface LlmSaveTestResult {
+  success: boolean;
+  provider: string;
+  model: string;
+  status: 'CONFIGURED' | 'FAILED';
+  message: string;
+  error_kind: string | null;
+  latency_ms: number | null;
+  response_preview: string | null;
+  api_key_masked: string | null;
+  is_active: boolean;
+  tested_at: string;
+}
+
+export interface LlmLiveModelsResponse {
+  provider: string;
+  count: number;
+  models: LlmModel[];
+  fetched_at: string;
+}

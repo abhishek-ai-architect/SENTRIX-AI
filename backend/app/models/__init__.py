@@ -9,6 +9,7 @@ from app.models.knowledge import KnowledgeDocument
 from app.models.chat import ChatSession, ChatMessage
 from app.models.report import Report
 from app.models.audit import AuditLog
+from app.models.llm_config import LLMProviderConfig
 
 __all__ = [
     "Base",
@@ -24,5 +25,6 @@ __all__ = [
     "ChatMessage",
     "Report",
     "AuditLog",
+    "LLMProviderConfig",
 ]
 

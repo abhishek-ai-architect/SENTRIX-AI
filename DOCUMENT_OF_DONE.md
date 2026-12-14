@@ -4,7 +4,7 @@ This living document tracks the end-to-end completion criteria, architectural de
 
 ---
 
-## Overall Project Status: COMPLETED & VERIFIED (Phases 1 through 10)
+## Overall Project Status: COMPLETED & VERIFIED (Phases 1 through 11)
 
 | Phase | Description | Status | Verification Summary |
 |---|---|---|---|
@@ -18,6 +18,7 @@ This living document tracks the end-to-end completion criteria, architectural de
 | **Phase 8** | Complete Page Features & Visualizations | **COMPLETED** | 20+ routes, ECharts, TanStack Table, live dashboard |
 | **Phase 9** | Docker Compose & Single-Command Deployment | **COMPLETED** | Compose with 8 services, healthchecks, volumes |
 | **Phase 10** | Automated Testing & Production Hardening | **COMPLETED** | Vitest suite and backend unit suites verified |
+| **Phase 11** | Multi-Provider LLM Gateway & AI Model Settings | **COMPLETED** | LiteLLM routing (OpenRouter, Groq, OpenAI, NVIDIA NIM, Ollama), encrypted keys, Save & Test UI, live catalogs, fallback breaker |
 
 ---
 
@@ -94,5 +95,36 @@ This living document tracks the end-to-end completion criteria, architectural de
     - `GET http://localhost:8080/` -> HTTP 200 HTML with dark graphite theme.
     - `GET http://localhost:8080/assets/index-*.js` & CSS -> HTTP 200 JavaScript and CSS bundles served with gzip and keep-alive.
 
+### 5. Phase 11: Multi-Provider LLM Gateway Verification (2026-12-14)
+**Scope**: Settings > AI Models (`/settings`) lets an administrator pick a provider, browse models filtered by cost tier and capability (cost per 1M tokens, context window, recommended free and low-cost picks), optionally load the provider's live catalog, enter the API key in a masked input with a show/hide toggle, and click **Save & Test**. The backend sends a probe completion through LiteLLM, then encrypts, saves and activates the config only on success, returning the masked key, latency and model reply.
+
+**Deliverables**
+- Backend: `app/llm/` (catalog, crypto, runtime, service, router, schemas), model `LLMProviderConfig`, Alembic `0002_llm_provider_configs` (partial unique index for a single active provider), `LLMClient` refactor (runtime resolution, JSON extraction, circuit breaker, connect timeout), provider-qualified `model_used` on agent runs and chat messages, `/health` reports the live provider and model.
+- Frontend: rebuilt `AiModelSettingsPage` plus `llm/ModelBrowser`, `llm/ApiKeyInput`, `llm/llmFormat`; typed API client methods.
+- Infra: new env vars in `compose.yaml` and `.env.example` (`GROQ_API_KEY`, `OPENAI_API_KEY`, `NVIDIA_NIM_API_KEY`, `LLM_ENCRYPTION_KEY`, `OLLAMA_BASE_URL`), `host.docker.internal` mapping, nginx `/api/` read timeout raised to 300s.
+- Docs and skills: `architecture.md` section 9, `agents.md` model routing, README, new `skills/sentrix-llm-providers/SKILL.md`.
+
+**Model research**: curated catalog verified on 2026-12-14 against the live OpenRouter catalog (457 text models, 11 `:free`), the public NVIDIA NIM catalog and Groq's published rates. Free and low-cost highlights: OpenRouter `google/gemma-4-31b-it:free`, `nvidia/nemotron-3.5-super-vl:free`, `qwen/qwen3.7-flash` ($0.03/$0.13); Groq `openai/gpt-oss-20b` ($0.075/$0.30); OpenAI `gpt-6-luna` ($0.10/$0.50); NVIDIA NIM free dev endpoints (Nemotron 3.5 Super VL, Nemotron 3 Ultra).
+
+**Automated tests**
+- Backend `pytest tests/`: **28 passed** (21 new in `test_llm_providers.py`).
+- Frontend `vitest run`: **10 passed** (7 new in `tests/llmSettings.test.tsx`). `tsc --noEmit` clean, and the Docker production build passes.
+
+**Live stack verification (http://localhost:8080)**
+| Check | Result |
+|---|---|
+| Migration `0001 -> 0002_llm_provider_configs` | Applied |
+| `GET /llm/providers` (unauthenticated) | 401 |
+| Save & Test with invalid keys against the real OpenRouter, Groq, OpenAI and NVIDIA APIs | `success=false`, `error_kind=AUTHENTICATION`, keys masked (`sk-or-••••••••0000`, `gsk_••••••••0000`, ...), nothing persisted, audited |
+| Groq without key / unknown provider / `file://` base URL | 422 / 404 / 422 |
+| Live catalogs | OpenRouter 457 models with pricing (no key); NVIDIA 16 chat models; Groq rejects bad key cleanly |
+| Save & Test success path (Ollama-compatible stub via LiteLLM `ollama_chat`) | `CONFIGURED`, active, 55 ms, reply `OPERATIONAL`; `/health` reports `ollama / qwen3:8b` |
+| LangGraph investigation via stub | `COMPLETED`, `model_used=ollama/qwen3:8b`; all 3 agents sent `format=json`; fenced and `<think>`-wrapped JSON extracted |
+| SOC Assistant via stub | Prose answer, `model=ollama/qwen3:8b` |
+| Provider killed mid-config (blackholed IP) | Investigation still `COMPLETED` via heuristic fallback in **6.5 s** (was 60 s before the connect timeout and breaker; 504 before the proxy timeout fix) |
+| Restore | Offline engine reactivated, test configs deleted |
+
+**Not verified**: a successful completion against a real cloud provider. No real API keys were available in this environment; the first real Save & Test with a valid key is the remaining acceptance check.
+
 ---
-*Last Updated: 2026-11-15 Full-Stack Single-Command Deployment and End-to-End Workflows 100% Operational and Verified.*
+*Last Updated: 2026-12-14: Phase 11 Multi-Provider LLM Gateway verified (previous: 2026-11-15 full-stack deployment).*

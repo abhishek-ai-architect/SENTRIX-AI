@@ -27,3 +27,8 @@ description: "Cybersecurity SOC operations, incident triage, LangGraph multi-age
 - Never hallucinate non-existent indicators or false confidence scores.
 - When threat intelligence or log context is ambiguous, explicitly state missing telemetry.
 
+
+## 4. Model Routing & Provenance
+- Agent and assistant inference is routed through LiteLLM to the provider an administrator activated in **Settings > AI Models** (OpenRouter, Groq, OpenAI, NVIDIA NIM, Ollama), falling back to the offline heuristic engine. See `skills/sentrix-llm-providers/SKILL.md`.
+- Agent prompts must keep demanding strict JSON matching the schemas in `agents.md`. Prefer models tagged `json_mode` for agent workloads.
+- Always surface which model produced an analysis (`agent_runs.model_used`, `chat_messages.model`). Never present heuristic-engine output as if it came from a cloud LLM.

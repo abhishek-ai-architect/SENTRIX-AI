@@ -149,6 +149,22 @@ The agents are implemented in Python using LangGraph StateGraph:
   - `current_step`: string
   - `errors`: List[str]
 
+### Model Routing (LiteLLM Multi-Provider Gateway)
+Every agent node calls `LLMClient.generate_response(system_prompt, user_prompt, json_mode=True)`. The client resolves the **active provider** configured by an administrator in **Settings > AI Models**, then calls it through LiteLLM:
+
+| Provider | LiteLLM prefix | Free option | Recommended models (Dec 2026) |
+|---|---|---|---|
+| OpenRouter | `openrouter/` | `:free` models (rate-limited) | `google/gemma-4-31b-it:free`, `nvidia/nemotron-3.5-super-vl:free`, `qwen/qwen3.7-flash` ($0.03/$0.13), `deepseek/deepseek-v4.1-flash`, `openai/gpt-6-luna` |
+| Groq | `groq/` | Free developer tier | `openai/gpt-oss-20b` ($0.075/$0.30), `openai/gpt-oss-120b` ($0.15/$0.60) |
+| OpenAI | `openai/` | None | `gpt-6-luna` ($0.10/$0.50), `gpt-6.1-terra` ($1/$5) |
+| NVIDIA NIM | `nvidia_nim/` | Free dev endpoints | `nvidia/nemotron-3.5-super-vl-120b-a12b`, `nvidia/nemotron-3-ultra-550b-a55b` |
+| Ollama | `ollama_chat/` | Local (free) | `qwen3:8b`, `gpt-oss:20b` |
+| Offline engine | n/a | Always | `sentrix-heuristic-v1` |
+
+Prices are USD per 1M input/output tokens. For agent workloads, prefer models tagged `json_mode`: the client requests `response_format=json_object` when supported, and otherwise extracts the first JSON object from the completion. The SOC Assistant uses `json_mode=False` (markdown prose).
+
+The provider-qualified model label (for example `openrouter/google/gemma-4-31b-it:free`) is persisted on `agent_runs.model_used` and `chat_messages.model` for auditability.
+
 ### Fallback & Offline Resilience
-When external LLM API keys (`OPENROUTER_API_KEY`) are not provided, SENTRIX AI includes an intelligent deterministic rule-based heuristic AI engine that executes the full graph, extracts matching FAISS knowledge vectors, and produces high-fidelity, grounded cybersecurity triage and investigation results without failing.
+When no provider is active (or no API key is available), or a provider call fails (unreachable, key rejected, model missing, timeout, non-JSON output), SENTRIX AI falls back to its deterministic rule-based heuristic engine. That engine executes the full graph, extracts matching FAISS knowledge vectors, and produces grounded, schema-valid triage, investigation and response results without failing. A 60-second circuit breaker skips a provider after a hard failure, so the remaining agent nodes fall back immediately, and a 6-second connect timeout bounds the cost of an unreachable endpoint.
 

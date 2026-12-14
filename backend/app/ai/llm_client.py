@@ -1,57 +1,93 @@
 import json
 import logging
+import re
 from typing import Any, Dict, List, Optional
-from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
 
 class LLMClient:
     @staticmethod
+    async def active_model_label() -> str:
+        """Label of the model currently serving inference (persisted on agent runs / chat messages)."""
+        from app.llm.runtime import resolve_runtime_config
+        return (await resolve_runtime_config()).label
+
+    @staticmethod
     async def generate_response(
         system_prompt: str,
         user_prompt: str,
-        temperature: float = 0.2
+        temperature: float = 0.2,
+        json_mode: bool = True,
     ) -> str:
-        """Call configured LLM provider via LiteLLM or fallback to local heuristic engine."""
-        if settings.AI_PROVIDER == "openrouter" and settings.OPENROUTER_API_KEY:
-            try:
-                import litellm
-                messages = [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt}
-                ]
-                response = await litellm.acompletion(
-                    model=f"openrouter/{settings.AI_MODEL}",
-                    messages=messages,
-                    api_key=settings.OPENROUTER_API_KEY,
-                    temperature=temperature,
-                    response_format={"type": "json_object"}
-                )
-                return response.choices[0].message.content
-            except Exception as e:
-                logger.warning(f"OpenRouter API call failed, falling back to heuristic engine: {e}")
+        """Route the prompt through LiteLLM to the active provider (Settings > AI Models).
 
-        elif settings.AI_PROVIDER == "ollama":
+        Falls back to the deterministic heuristic engine when no provider is configured
+        or the provider call fails, so LangGraph workflows never hard-fail.
+        """
+        from app.llm import runtime as llm_runtime
+        from app.llm.runtime import LLMCallError, complete, resolve_runtime_config
+
+        runtime = await resolve_runtime_config()
+        if not runtime.is_offline and llm_runtime.breaker_open(runtime):
+            logger.info("LLM circuit open for %s; using heuristic engine.", runtime.label)
+        elif not runtime.is_offline:
             try:
-                import httpx
-                async with httpx.AsyncClient(timeout=30.0) as client:
-                    resp = await client.post(
-                        f"{settings.OLLAMA_BASE_URL}/api/generate",
-                        json={
-                            "model": settings.AI_MODEL,
-                            "prompt": f"{system_prompt}\n\nUser: {user_prompt}",
-                            "format": "json",
-                            "stream": False
-                        }
+                content, _usage = await complete(
+                    runtime,
+                    [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    temperature=temperature,
+                    json_mode=json_mode,
+                    # No blind retries: a failure falls back to the heuristic engine and
+                    # trips the circuit breaker, bounding worst-case latency to one timeout.
+                    num_retries=0,
+                )
+                if json_mode:
+                    extracted = LLMClient.extract_json(content)
+                    if extracted is not None:
+                        return extracted
+                    logger.warning(
+                        "LLM %s returned non-JSON output for a JSON task; using heuristic engine.", runtime.label
                     )
-                    if resp.status_code == 200:
-                        return resp.json().get("response", "")
-            except Exception as e:
-                logger.warning(f"Ollama call failed, falling back to heuristic engine: {e}")
+                elif content.strip():
+                    return LLMClient.strip_reasoning(content)
+            except LLMCallError as e:
+                llm_runtime.record_failure(runtime, e.kind)
+                logger.warning("LLM call via %s failed (%s), falling back to heuristic engine: %s", runtime.label, e.kind, e)
+            except Exception as e:  # never let a provider bug break the SOC pipeline
+                logger.warning("Unexpected LLM error via %s, falling back to heuristic engine: %s", runtime.label, e)
 
         # Local deterministic heuristic engine: grounded and reliable
         return LLMClient._generate_heuristic_json(system_prompt, user_prompt)
+
+    @staticmethod
+    def strip_reasoning(text: str) -> str:
+        """Remove inline <think>...</think> blocks emitted by some reasoning models."""
+        return re.sub(r"<think>.*?</think>", "", text or "", flags=re.DOTALL | re.IGNORECASE).strip()
+
+    @staticmethod
+    def extract_json(text: str) -> Optional[str]:
+        """Return the first valid JSON object in a completion (tolerates code fences and reasoning preambles)."""
+        cleaned = LLMClient.strip_reasoning(text)
+        if not cleaned:
+            return None
+        fence = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", cleaned, flags=re.DOTALL)
+        candidates = [fence.group(1)] if fence else []
+        candidates.append(cleaned)
+        first, last = cleaned.find("{"), cleaned.rfind("}")
+        if first != -1 and last > first:
+            candidates.append(cleaned[first:last + 1])
+        for candidate in candidates:
+            try:
+                parsed = json.loads(candidate)
+                if isinstance(parsed, dict):
+                    return json.dumps(parsed)
+            except (ValueError, TypeError):
+                continue
+        return None
 
     @staticmethod
     def _generate_heuristic_json(system_prompt: str, user_prompt: str) -> str:

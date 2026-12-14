@@ -42,6 +42,13 @@ SENTRIX AI provides real-time security telemetry monitoring, rule-based threat c
   - **Response Recommendation Agent**: Synthesizes NIST SP 800-61r2 containment, eradication, and recovery steps.
 - **Mandatory Human-in-the-Loop Review Gate**:
   - All automated mitigation plans require explicit human analyst authorization before being marked approved.
+- **Multi-Provider LLM Gateway (LiteLLM)**:
+  - Configure **OpenRouter, Groq, OpenAI, NVIDIA NIM, Ollama** or the offline engine from **Settings > AI Models** (`/settings`).
+  - Model browser filtered per provider with cost per 1M tokens, context window, capability tags (JSON, Tools, Reasoning, Vision, Long ctx, Fast), and curated free and low-cost picks.
+  - Optional live catalog refresh from the provider (OpenRouter live pricing included).
+  - Masked API key input with show/hide toggle; keys are Fernet-encrypted at rest and only ever displayed masked.
+  - One-click **Save & Test**: sends a live probe completion, then saves and activates only on success, reporting latency and the masked key.
+  - Automatic fallback to the offline heuristic engine, with a circuit breaker, if a provider fails.
 - **Interactive SOC AI Assistant**:
   - Conversational investigation chat with grounded citations linked directly to indexed NIST playbooks and MITRE guidance.
 - **Enterprise Design System**:
@@ -92,6 +99,19 @@ Docker Compose will automatically:
 4. Launch the FastAPI backend, Celery worker, Celery beat, and React frontend.
 5. Expose the unified reverse proxy at **`http://localhost:8080`** (or configured `${HTTP_PORT:-8080}`).
 
+### Step 3 (Optional): Connect a Cloud or Local LLM
+Sign in as an administrator, open **Settings > AI Models** (`http://localhost:8080/settings`), pick a provider, choose a model (free models are tagged **Free**), paste the API key and click **Save & Test**. No key? The offline heuristic engine stays active.
+
+| Provider | Get a key | Zero-cost starting point |
+|---|---|---|
+| OpenRouter | https://openrouter.ai/keys | `google/gemma-4-31b-it:free` |
+| Groq | https://console.groq.com/keys | `openai/gpt-oss-20b` (free developer tier) |
+| NVIDIA NIM | https://build.nvidia.com/settings/api-keys | `nvidia/nemotron-3.5-super-vl-120b-a12b` |
+| OpenAI | https://platform.openai.com/api-keys | `gpt-6-luna` ($0.10 / $0.50 per 1M tokens) |
+| Ollama | none (self-hosted) | `qwen3:8b` at `http://host.docker.internal:11434` |
+
+Keys can alternatively be supplied as environment variables (`OPENROUTER_API_KEY`, `GROQ_API_KEY`, `OPENAI_API_KEY`, `NVIDIA_NIM_API_KEY` with `AI_PROVIDER` / `AI_MODEL`). Settings saved in the UI take precedence. Set a dedicated `LLM_ENCRYPTION_KEY` in production.
+
 ### Default Administrator Credentials:
 - **URL**: `http://localhost:8080/login`
 - **Username**: `admin`
@@ -128,5 +148,5 @@ npm test
 - Detailed system architecture: [`architecture.md`](architecture.md)
 - Multi-agent specifications: [`agents.md`](agents.md)
 - Living document of done & verification log: [`DOCUMENT_OF_DONE.md`](DOCUMENT_OF_DONE.md)
-- Skill instruction packs: [`skills/`](skills/)
+- Skill instruction packs: [`skills/`](skills/) (including [`sentrix-llm-providers`](skills/sentrix-llm-providers/SKILL.md))
 

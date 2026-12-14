@@ -14,6 +14,7 @@ from app.core.logging import setup_logging
 from app.events.router import router as events_router
 from app.incidents.router import router as incidents_router
 from app.knowledge.router import router as knowledge_router
+from app.llm.router import router as llm_router
 from app.realtime.router import router as realtime_router
 from app.reports.router import router as reports_router
 
@@ -94,12 +95,19 @@ async def global_unhandled_exception_handler(request: Request, exc: Exception):
 @app.get("/health", tags=["System Health"])
 @app.get("/api/v1/health", tags=["System Health"])
 async def health_check():
+    try:
+        from app.llm.runtime import resolve_runtime_config
+        runtime = await resolve_runtime_config()
+        ai_provider, ai_model = runtime.provider, runtime.model
+    except Exception:
+        ai_provider, ai_model = settings.AI_PROVIDER, settings.AI_MODEL
     return {
         "status": "healthy",
         "app": settings.APP_NAME,
         "environment": settings.APP_ENV,
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "ai_provider": settings.AI_PROVIDER,
+        "ai_provider": ai_provider,
+        "ai_model": ai_model,
         "version": "1.0.0"
     }
 
@@ -112,6 +120,7 @@ app.include_router(agents_router, prefix=settings.API_V1_PREFIX)
 app.include_router(knowledge_router, prefix=settings.API_V1_PREFIX)
 app.include_router(assistant_router, prefix=settings.API_V1_PREFIX)
 app.include_router(reports_router, prefix=settings.API_V1_PREFIX)
+app.include_router(llm_router, prefix=settings.API_V1_PREFIX)
 # Include WebSockets at both /ws and /api/v1/ws for reverse proxy convenience
 app.include_router(realtime_router, prefix=settings.API_V1_PREFIX)
 app.include_router(realtime_router)

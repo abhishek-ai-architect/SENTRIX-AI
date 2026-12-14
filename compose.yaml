@@ -97,9 +97,16 @@ services:
       - CELERY_RESULT_BACKEND=${CELERY_RESULT_BACKEND:-redis://redis:6379/2}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:-sentrix_super_secret_jwt_signing_key_replace_in_prod_at_least_32_chars}
       - AI_PROVIDER=${AI_PROVIDER:-mock}
-      - AI_MODEL=${AI_MODEL:-meta-llama/llama-3.1-70b-instruct}
+      - AI_MODEL=${AI_MODEL:-google/gemma-4-31b-it:free}
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - NVIDIA_NIM_API_KEY=${NVIDIA_NIM_API_KEY:-}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      - LLM_ENCRYPTION_KEY=${LLM_ENCRYPTION_KEY:-}
       - RAG_INDEX_PATH=/app/data/faiss
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - faiss_data:/app/data/faiss
     depends_on:
@@ -131,8 +138,16 @@ services:
       - CELERY_RESULT_BACKEND=${CELERY_RESULT_BACKEND:-redis://redis:6379/2}
       - RAG_INDEX_PATH=/app/data/faiss
       - AI_PROVIDER=${AI_PROVIDER:-mock}
-      - AI_MODEL=${AI_MODEL:-meta-llama/llama-3.1-70b-instruct}
+      - AI_MODEL=${AI_MODEL:-google/gemma-4-31b-it:free}
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - NVIDIA_NIM_API_KEY=${NVIDIA_NIM_API_KEY:-}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-sentrix_super_secret_jwt_signing_key_replace_in_prod_at_least_32_chars}
+      - LLM_ENCRYPTION_KEY=${LLM_ENCRYPTION_KEY:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - faiss_data:/app/data/faiss
     depends_on:

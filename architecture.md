@@ -108,8 +108,15 @@ SENTRIX-AI/
 │       │   ├── router.py
 │       │   ├── service.py
 │       │   └── schemas.py
+│       ├── llm/                     # Multi-provider LLM gateway (LiteLLM)
+│       │   ├── catalog.py           # Providers, models, cost (USD/1M) & capability tags
+│       │   ├── crypto.py            # Fernet encryption + masking of provider API keys
+│       │   ├── runtime.py           # Active-provider resolution, LiteLLM completion, circuit breaker
+│       │   ├── service.py           # Save & Test, delete, live model catalog discovery
+│       │   ├── router.py            # /api/v1/llm/* endpoints
+│       │   └── schemas.py
 │       ├── ai/
-│       │   ├── llm_client.py
+│       │   ├── llm_client.py        # Agent-facing facade: runtime -> LiteLLM -> heuristic fallback
 │       │   ├── embeddings.py
 │       │   ├── vector_store.py
 │       │   ├── prompts.py
@@ -391,6 +398,17 @@ SENTRIX-AI/
 - `resource_id` (VARCHAR(64) NOT NULL)
 - `details` (JSONB NOT NULL DEFAULT '{}')
 
+### 11. `llm_provider_configs` (migration `0002_llm_provider_configs`)
+- `provider` (VARCHAR(32) PK): `mock` | `openrouter` | `groq` | `openai` | `nvidia_nim` | `ollama`
+- `model` (VARCHAR(255) NOT NULL)
+- `api_key_encrypted` (TEXT NULL): Fernet ciphertext, never returned by the API
+- `api_key_masked` (VARCHAR(64) NULL): display form such as `sk-or-••••••••a1b2`
+- `base_url` (VARCHAR(512) NULL): only for self-hosted providers (Ollama)
+- `is_active` (BOOLEAN NOT NULL DEFAULT FALSE): partial unique index `uq_llm_provider_configs_single_active` allows one active row
+- `status` (VARCHAR(16)): `CONFIGURED` | `FAILED` | `UNTESTED`
+- `last_tested_at` (TIMESTAMPTZ NULL), `last_test_latency_ms` (INT NULL), `last_error` (TEXT NULL)
+- `updated_by` (UUID NULL), `created_at`, `updated_at` (TIMESTAMPTZ)
+
 ---
 
 ## 5. React Route Map
@@ -414,7 +432,7 @@ SENTRIX-AI/
 | `/agents/:runId` | `AppShell` | `AgentRunDetailPage` | Agent execution steps, inputs/outputs |
 | `/reports` | `AppShell` | `ReportsPage` | Incident & executive reports |
 | `/reports/:reportId` | `AppShell` | `ReportDetailPage` | Report markdown preview & export |
-| `/settings` | `AppShell` | `SettingsLayout` -> `AiModelSettingsPage` | AI provider configuration |
+| `/settings` | `AppShell` | `SettingsLayout` -> `AiModelSettingsPage` | Multi-provider LLM configuration: provider picker, cost/capability model browser, live catalog, masked API key, Save & Test |
 | `/settings/security` | `AppShell` | `SecuritySettingsPage` | Session, MFA, and API token policies |
 | `/settings/profile` | `AppShell` | `ProfileSettingsPage` | User preferences & password change |
 | `/settings/appearance` | `AppShell` | `AppearanceSettingsPage` | Theme & accessibility preferences |
@@ -543,7 +561,52 @@ SENTRIX-AI/
 
 ---
 
-## 9. Implementation Checklist
+## 9. LLM Provider Gateway (LiteLLM)
+
+SENTRIX AI routes all agent and assistant inference through **LiteLLM** (in-process SDK, `litellm.acompletion`).
+LiteLLM was chosen over alternatives such as a LiteLLM Proxy container, Portkey or a hosted OpenRouter-only setup because it:
+- is already an in-process dependency (no extra service to deploy or secure),
+- supports every required provider natively with a single OpenAI-shaped API (`groq/`, `openrouter/`, `openai/`, `nvidia_nim/`, `ollama_chat/`),
+- normalises errors (`AuthenticationError`, `RateLimitError`, ...) and drops unsupported params (`litellm.drop_params = True`).
+
+### 9.1 Runtime Resolution
+```
+LLMClient.generate_response()
+   └─ resolve_runtime_config()              (cached 15s per process)
+        1. llm_provider_configs WHERE is_active      -> source "database"  (Settings UI)
+        2. AI_PROVIDER / AI_MODEL / <PROVIDER>_API_KEY -> source "environment"
+        3. Offline heuristic engine ("mock")          -> source "default"
+   └─ circuit breaker open?  -> heuristic engine (no network wait)
+   └─ litellm.acompletion(model="<prefix>/<model_id>", api_key, timeout=httpx.Timeout(60, connect=6),
+                          response_format=json_object when the model supports it, num_retries=0)
+        on response_format rejection -> retry once without it
+        JSON tasks -> extract first JSON object (tolerates ```json fences and <think> blocks)
+        on LLMCallError -> trip breaker (CONNECTION/AUTHENTICATION/TIMEOUT/MODEL_NOT_FOUND, 60s) -> heuristic engine
+```
+The agent run `model_used` and chat message `model` record the provider-qualified label (for example `groq/openai/gpt-oss-120b`).
+
+### 9.2 API (`/api/v1/llm`)
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| GET | `/llm/providers` | any user | Catalog (models, cost per 1M tokens, context, capabilities, recommended), stored config status, masked key, active runtime |
+| POST | `/llm/providers/{id}/save-test` | admin | Body `{model, api_key?, base_url?, activate}`. Sends a probe completion; **persists the config (key encrypted) and activates it only if the probe succeeds**. Returns `{success, status, message, error_kind, latency_ms, response_preview, api_key_masked, is_active}` |
+| DELETE | `/llm/providers/{id}` | admin | Remove stored config and encrypted key |
+| POST | `/llm/providers/{id}/models/live` | admin | Pull the provider's live model list (OpenRouter includes live pricing; NVIDIA and OpenRouter need no key; Groq and OpenAI need one) |
+
+### 9.3 Security Controls
+- API keys are encrypted with Fernet (key derived via SHA-256 from `LLM_ENCRYPTION_KEY`, falling back to `JWT_SECRET_KEY`), never logged, and never returned. Only the masked form is shown.
+- Blank `api_key` on Save & Test reuses the stored key, so the UI never needs to read back secrets.
+- Provider errors are sanitised (stored key and any `sk-` / `gsk_` / `nvapi-` token patterns are redacted) and truncated.
+- `base_url` is accepted only for self-hosted providers and must be absolute `http(s)`. Cloud providers always use LiteLLM's official endpoints, so a key cannot be redirected to an attacker-controlled host.
+- Every Save & Test and delete writes an `audit_logs` row (`LLM_PROVIDER_SAVE_TEST`, `LLM_PROVIDER_DELETED`) containing only the masked key.
+- The reverse proxy allows 300s reads on `/api/` so multi-agent LLM runs do not hit the 60s nginx default.
+
+### 9.4 Adding a Provider or Model
+Append a `ProviderSpec` / `ModelSpec` in `backend/app/llm/catalog.py` (see `skills/sentrix-llm-providers/SKILL.md`). The UI, API and runtime pick it up automatically.
+
+---
+
+## 10. Implementation Checklist
 
 - [x] Create project foundation & repository blueprint
 - [x] Define official skills (`frontend-design`, `vercel-react-best-practices`, etc.)
@@ -564,4 +627,5 @@ SENTRIX-AI/
 - [ ] Implement unit, integration, and E2E verification tests
 - [ ] Create multi-stage Dockerfiles and Docker Compose orchestration
 - [ ] Verify complete single-command Docker launch and document operations
+- [x] Multi-provider LLM gateway (LiteLLM: OpenRouter, Groq, OpenAI, NVIDIA NIM, Ollama) with encrypted keys and Save & Test UI
 

@@ -57,10 +57,20 @@ class Settings(BaseSettings):
     INITIAL_ADMIN_PASSWORD: str = "AdminSecurePassword2026!"
 
     # AI & RAG Configuration
-    AI_PROVIDER: str = "mock"  # "mock", "openrouter", "ollama", "openai"
-    AI_MODEL: str = "meta-llama/llama-3.1-70b-instruct"
+    # Bootstrap defaults only: the active provider/model/key configured in
+    # Settings > AI Models (stored encrypted in llm_provider_configs) takes precedence.
+    AI_PROVIDER: str = "mock"  # mock | openrouter | groq | openai | nvidia_nim | ollama
+    AI_MODEL: str = "google/gemma-4-31b-it:free"
     OPENROUTER_API_KEY: Optional[str] = None
-    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    GROQ_API_KEY: Optional[str] = None
+    OPENAI_API_KEY: Optional[str] = None
+    NVIDIA_NIM_API_KEY: Optional[str] = None
+    OLLAMA_BASE_URL: str = "http://host.docker.internal:11434"
+    # Secret used to encrypt provider API keys at rest (falls back to JWT_SECRET_KEY)
+    LLM_ENCRYPTION_KEY: Optional[str] = None
+    LLM_REQUEST_TIMEOUT_SECONDS: int = 60
+    LLM_TEST_TIMEOUT_SECONDS: int = 30
+    LLM_CONNECT_TIMEOUT_SECONDS: int = 6
     RAG_VECTOR_BACKEND: str = "faiss"
     RAG_INDEX_PATH: str = "/app/data/faiss"
 
