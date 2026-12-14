@@ -49,7 +49,9 @@ def event_fields(event: Any) -> Dict[str, str]:
         payload_text = str(payload)
     message = _decode(" ".join(str(p) for p in (getattr(event, "signature_name", "") or "", payload_text)))
     path = _decode(str(payload.get("path") or "")) if isinstance(payload, dict) else ""
-    query = _decode(str(payload.get("query") or "")) if isinstance(payload, dict) else ""
+    # Sensors name the injected input differently (query, vector, args, param value).
+    query = _decode(" ".join(str(payload.get(k) or "") for k in ("query", "vector", "args"))).strip() \
+        if isinstance(payload, dict) else ""
     ua = str(payload.get("user_agent") or "").lower() if isinstance(payload, dict) else ""
     status = str(payload.get("status") or "") if isinstance(payload, dict) else ""
     src = str(getattr(event, "source_ip", "") or "")

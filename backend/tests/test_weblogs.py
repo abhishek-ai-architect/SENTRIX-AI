@@ -23,6 +23,8 @@ def learned_matcher(*texts):
     return m
 
 
+SCANNER_DOC = ("Web scanning", "Vulnerability scanners like Nikto and gobuster do forced browsing (T1595).")
+
 SQLI_DOC = ("SQL injection", "Attackers use SQL injection (UNION SELECT, OR 1=1, SLEEP) against web APIs. "
             "Tools such as sqlmap automate SQL injection.")
 
@@ -127,7 +129,7 @@ async def test_hub_buffers_fans_out_stats_and_throttles_escalation():
 
 @pytest.mark.asyncio
 async def test_hub_control_loop_generates_and_validates():
-    hub = WebLogHub(generator=WebTrafficGenerator(seed=2))
+    hub = WebLogHub(generator=WebTrafficGenerator(seed=2), matcher=learned_matcher(SCANNER_DOC))
     with pytest.raises(ValueError):
         hub.configure(scenarios={"NOPE": 1})
     status = hub.configure(running=True, rate_per_second=40, scenarios={"WEB_SCANNER": 0.5})
@@ -162,11 +164,10 @@ def test_web_events_match_web_detection_rules():
 @pytest.mark.asyncio
 async def test_coverage_says_whether_a_missed_attack_was_ever_learned():
     hub = WebLogHub(generator=WebTrafficGenerator(seed=3), matcher=learned_matcher(SQLI_DOC))
-    await hub.burst("BOT_SCRAPING", 5)
     await hub.burst("SQLI_PROBE", 5)
     rows = hub.stats()["detection"]["by_scenario"]
-    assert rows["BOT_SCRAPING"]["learned"] is False and rows["BOT_SCRAPING"]["detected"] == 0
     assert rows["SQLI_PROBE"]["learned"] is True
+    assert hub.is_learned("BOT_SCRAPING") is False
 
     scraping = ("Scraping bots", "Automated scraping bots and crawlers harvest product catalogues. "
                 "Alert when one source sends more than 40 requests within 10 seconds.")
@@ -174,3 +175,25 @@ async def test_coverage_says_whether_a_missed_attack_was_ever_learned():
     await bot.burst("BOT_SCRAPING", 60)  # one burst = same instant, so the rate threshold trips
     row = bot.stats()["detection"]["by_scenario"]["BOT_SCRAPING"]
     assert row["learned"] is True and row["detected_sources"] == 1 and row["requests_to_detect"] == 40
+
+
+@pytest.mark.asyncio
+async def test_only_learned_attacks_can_be_simulated():
+    hub = WebLogHub(generator=WebTrafficGenerator(seed=4), matcher=learned_matcher(SQLI_DOC))
+    with pytest.raises(ValueError, match="not been learned"):
+        hub.configure(scenarios={"XSS_PROBE": 0.5})
+    with pytest.raises(ValueError, match="not been learned"):
+        await hub.burst("BOT_SCRAPING", 3)
+    # A rejected request changes nothing, even for the learned scenarios sent with it.
+    with pytest.raises(ValueError):
+        hub.configure(scenarios={"SQLI_PROBE": 0.4, "XSS_PROBE": 0.5})
+    assert hub.scenarios.get("SQLI_PROBE", 0) == 0
+    # Switching an unlearned attack off, and operational conditions, are always allowed.
+    status = hub.configure(scenarios={"SQLI_PROBE": 0.4, "XSS_PROBE": 0, "ERROR_STORM": 0.2})
+    assert status["scenarios"]["SQLI_PROBE"] == 0.4 and status["scenarios"]["ERROR_STORM"] == 0.2
+    await hub.burst("ERROR_STORM", 2)
+
+    # Knowledge deleted: the attack is switched off, the outage keeps running.
+    hub.matcher.load([], "empty")
+    hub._prune_unlearned()
+    assert hub.scenarios["SQLI_PROBE"] == 0 and hub.scenarios["ERROR_STORM"] == 0.2

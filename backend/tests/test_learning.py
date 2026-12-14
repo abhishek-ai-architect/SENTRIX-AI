@@ -86,7 +86,8 @@ def test_validation_rejects_unsafe_or_noisy_detections():
 def test_seeded_knowledge_detects_its_attacks_and_stays_quiet_on_shoppers():
     m = learn(*seeded_docs())
     assert replay(m, "SQLI_PROBE") == 1.0
-    assert replay(m, "WEB_SCANNER") == 1.0
+    # The seeded corpus covers network port scans (T1046), not web vulnerability scanners.
+    assert replay(m, "WEB_SCANNER") == 0.0
     assert replay(m, "CREDENTIAL_STUFFING") > 0.8  # thresholds need a few attempts per source
     gen = WebTrafficGenerator(seed=77)
     benign = [gen.baseline() for _ in range(3000)]
@@ -104,6 +105,50 @@ def test_learning_a_new_document_closes_a_detection_gap():
            "parameters; stored XSS hides onerror= handlers in reviews.")
     after = learn(*seeded_docs(), xss)
     assert replay(after, "XSS_PROBE") == 1.0
+
+
+def test_web_scanner_is_learned_from_a_web_scanning_document_not_a_port_scan_one():
+    port_scan = ("Port scanning", "Nmap SYN port scan (T1046) sweeps the subnet for exposed services.")
+    assert replay(learn(port_scan), "WEB_SCANNER") == 0.0
+    web = ("Web vulnerability scanning", "Vulnerability scanners such as Nikto, Nuclei and gobuster "
+           "perform forced browsing for /.env, /.git/config and /wp-admin (T1595).")
+    assert replay(learn(web), "WEB_SCANNER") == 1.0
+
+
+def test_coverage_decides_which_attacks_the_simulators_may_run():
+    from app.learning.coverage import EVENT_REQUIREMENTS, WEBLOG_REQUIREMENTS, evaluate
+
+    rows = []
+    for n, (title, text) in enumerate(seeded_docs()):
+        accepted, _ = validate_all(extract_patterns(title, text))
+        rows += [{**r, "document_title": title} for r in _rows(accepted, prefix=f"d{n}-")]
+    known = {k for k, req in EVENT_REQUIREMENTS.items() if evaluate(rows, req).is_known}
+    # Seeded MITRE docs cover brute force, port scans, SQLi and C2 beaconing; nothing about
+    # sudo exploits or DNS tunnelling is seeded, so those attacks are not offered.
+    assert {"BRUTE_FORCE", "PORT_SCAN", "SQLI", "RANSOMWARE"} <= known
+    assert "PRIVILEGE_ESCALATION" not in known and "EXFILTRATION" not in known
+    cov = evaluate(rows, EVENT_REQUIREMENTS["PORT_SCAN"])
+    assert cov.documents == ["MITRE ATT&CK T1046: Network Service Discovery (Port Scan)"]
+    assert not evaluate(rows, WEBLOG_REQUIREMENTS["XSS_PROBE"]).is_known
+    assert WEBLOG_REQUIREMENTS["ERROR_STORM"] is None  # operational, never an attack
+
+
+def test_learned_event_signatures_flag_simulated_host_telemetry():
+    from types import SimpleNamespace
+
+    from app.events.simulator import AttackSimulator
+    from app.learning.normalize import event_fields
+
+    docs = [("Sudo exploit", "Privilege escalation via sudo heap overflow CVE-2021-3156 (Baron Samedit), T1068."),
+            ("DNS tunnelling", "Exfiltration over DNS tunnelling uses high volumes of TXT queries (T1048)."),
+            ("Port scans", "Nmap SYN stealth port scan sweeps (T1046).")]
+    m = learn(*docs)
+    for key, event_type in (("PRIVILEGE_ESCALATION", "PRIVILEGE_ESCALATION"),
+                            ("EXFILTRATION", "DATA_EXFILTRATION"), ("PORT_SCAN", "PORT_SCAN")):
+        ev = AttackSimulator.build_event(key)
+        dets = m.match(event_fields(SimpleNamespace(signature_name=ev.signature_name, payload_json=ev.payload_json,
+                                                   source_ip=ev.source_ip, destination_ip=ev.destination_ip)))
+        assert any(d.event_type == event_type for d in dets), key
 
 
 def test_threshold_fires_per_source_once_over_the_limit():

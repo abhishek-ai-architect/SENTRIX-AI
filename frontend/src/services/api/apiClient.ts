@@ -31,6 +31,7 @@ import {
   PaginatedResult,
   Report,
   SecurityEvent,
+  SimulatorScenario,
   SimulatorStatus,
   User
 } from '@/types';
@@ -192,6 +193,10 @@ class ApiClient {
 
   async getEvent(eventId: string): Promise<SecurityEvent> {
     return this.request<SecurityEvent>(`/events/${eventId}`);
+  }
+
+  async getSimulatorScenarios(): Promise<SimulatorScenario[]> {
+    return this.request<SimulatorScenario[]>('/simulator/scenarios');
   }
 
   async getSimulatorStatus(): Promise<SimulatorStatus> {

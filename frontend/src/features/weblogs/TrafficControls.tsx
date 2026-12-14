@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Zap } from 'lucide-react';
+import { GraduationCap, Zap } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { clsx } from 'clsx';
 import type { WebLogScenario, WebLogStatus } from '@/types';
 
@@ -45,6 +46,86 @@ export const TrafficControls: React.FC<{
     if (status) setLevels(status.scenarios);
   }, [JSON.stringify(status?.scenarios ?? {})]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const attacks = scenarios.filter((s) => !s.operational && s.learned);
+  const operational = scenarios.filter((s) => s.operational);
+  const locked = scenarios.filter((s) => !s.operational && !s.learned).length;
+
+  const row = (s: WebLogScenario) => {
+    const value = levels[s.key] ?? 0;
+    const on = value > 0;
+    return (
+      <li
+        key={s.key}
+        className={clsx(
+          'rounded-lg border p-2.5 transition-colors',
+          on ? 'border-amber-300/30 bg-amber-300/[0.04]' : 'border-white/[0.06] bg-white/[0.015]'
+        )}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-semibold text-white">{s.name}</span>
+              <span className={clsx('px-1 rounded border text-[9px] font-mono', SEVERITY_CLASS[s.severity] ?? SEVERITY_CLASS.LOW)}>
+                {s.severity}
+              </span>
+            </div>
+            <p className="text-[10px] text-neutral-500 leading-snug mt-0.5">{s.description}</p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={on}
+            aria-label={s.name}
+            onClick={() => {
+              const v = on ? 0 : 0.5;
+              setLevels((l) => ({ ...l, [s.key]: v }));
+              onScenario(s.key, v);
+            }}
+            className={clsx('relative shrink-0 w-8 h-[18px] rounded-full transition-colors', on ? 'bg-amber-500' : 'bg-white/[0.12]')}
+          >
+            <span className={clsx('absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white transition-all', on ? 'left-[16px]' : 'left-[2px]')} />
+          </button>
+        </div>
+        <div className="mt-2 flex items-center gap-2">
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={Math.round(value * 100)}
+            aria-label={`${s.name} intensity`}
+            onChange={(e) => {
+              const v = Number(e.target.value) / 100;
+              setLevels((l) => ({ ...l, [s.key]: v }));
+              sendScenario([s.key, v]);
+            }}
+            className="flex-1 accent-amber-500"
+          />
+          <span className="w-16 text-right font-mono text-[10px] text-neutral-400 tabular-nums">
+            {on ? `~${(s.max_rate * value).toFixed(1)}/s` : 'off'}
+          </span>
+          <button
+            type="button"
+            onClick={() => onBurst(s.key)}
+            disabled={bursting === s.key}
+            title="Inject 20 records now"
+            className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-white/[0.1] text-[10px] text-neutral-300 hover:text-white hover:border-white/25 disabled:opacity-40"
+          >
+            <Zap className="w-3 h-3" /> Burst
+          </button>
+        </div>
+        {s.mitre && <p className="mt-1 text-[9px] font-mono text-neutral-500">{s.category} · {s.mitre}</p>}
+        {!!s.learned_from?.length && (
+          <p className="mt-0.5 text-[9px] text-emerald-300/70 truncate" title={s.learned_from.join('\n')}>
+            Learned from {s.learned_from[0]}
+            {s.learned_from.length > 1 ? ` +${s.learned_from.length - 1}` : ''} · {s.detectable_patterns} pattern
+            {s.detectable_patterns === 1 ? '' : 's'}
+          </p>
+        )}
+      </li>
+    );
+  };
+
   return (
     <div className="space-y-4" aria-label="Traffic simulator">
       <div>
@@ -72,78 +153,34 @@ export const TrafficControls: React.FC<{
       </div>
 
       <div>
-        <p className="text-[10px] font-mono uppercase tracking-wider text-neutral-500 mb-2">Suspicious patterns</p>
-        <ul className="space-y-2">
-          {scenarios.map((s) => {
-            const value = levels[s.key] ?? 0;
-            const on = value > 0;
-            return (
-              <li
-                key={s.key}
-                className={clsx(
-                  'rounded-lg border p-2.5 transition-colors',
-                  on ? 'border-amber-300/30 bg-amber-300/[0.04]' : 'border-white/[0.06] bg-white/[0.015]'
-                )}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs font-semibold text-white">{s.name}</span>
-                      <span className={clsx('px-1 rounded border text-[9px] font-mono', SEVERITY_CLASS[s.severity] ?? SEVERITY_CLASS.LOW)}>
-                        {s.severity}
-                      </span>
-                    </div>
-                    <p className="text-[10px] text-neutral-500 leading-snug mt-0.5">{s.description}</p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={on}
-                    aria-label={s.name}
-                    onClick={() => {
-                      const v = on ? 0 : 0.5;
-                      setLevels((l) => ({ ...l, [s.key]: v }));
-                      onScenario(s.key, v);
-                    }}
-                    className={clsx('relative shrink-0 w-8 h-[18px] rounded-full transition-colors', on ? 'bg-amber-500' : 'bg-white/[0.12]')}
-                  >
-                    <span className={clsx('absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white transition-all', on ? 'left-[16px]' : 'left-[2px]')} />
-                  </button>
-                </div>
-                <div className="mt-2 flex items-center gap-2">
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    step={5}
-                    value={Math.round(value * 100)}
-                    aria-label={`${s.name} intensity`}
-                    onChange={(e) => {
-                      const v = Number(e.target.value) / 100;
-                      setLevels((l) => ({ ...l, [s.key]: v }));
-                      sendScenario([s.key, v]);
-                    }}
-                    className="flex-1 accent-amber-500"
-                  />
-                  <span className="w-16 text-right font-mono text-[10px] text-neutral-400 tabular-nums">
-                    {on ? `~${(s.max_rate * value).toFixed(1)}/s` : 'off'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onBurst(s.key)}
-                    disabled={bursting === s.key}
-                    title="Inject 20 records now"
-                    className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-white/[0.1] text-[10px] text-neutral-300 hover:text-white hover:border-white/25 disabled:opacity-40"
-                  >
-                    <Zap className="w-3 h-3" /> Burst
-                  </button>
-                </div>
-                {s.mitre && <p className="mt-1 text-[9px] font-mono text-neutral-500">{s.category} · {s.mitre}</p>}
-              </li>
-            );
-          })}
-        </ul>
+        <p className="text-[10px] font-mono uppercase tracking-wider text-neutral-500 mb-1">Learned attacks</p>
+        <p className="text-[10px] text-neutral-500 leading-snug mb-2">
+          Only attacks SENTRIX has learned from trained knowledge are listed, so everything injected here can be detected.
+        </p>
+        {attacks.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-white/[0.1] p-3 text-center" data-testid="no-learned-attacks">
+            <GraduationCap className="w-4 h-4 mx-auto text-neutral-500 mb-1" />
+            <p className="text-[11px] text-neutral-300">No attacks learned yet</p>
+            <p className="text-[10px] text-neutral-500 mt-0.5">Train a threat document to unlock its attack here.</p>
+          </div>
+        ) : (
+          <ul className="space-y-2">{attacks.map(row)}</ul>
+        )}
+        {locked > 0 && (
+          <p className="mt-2 text-[10px] text-neutral-500">
+            {locked} more {locked === 1 ? 'attack unlocks' : 'attacks unlock'} once SENTRIX learns {locked === 1 ? 'it' : 'them'}.{' '}
+            <Link to="/knowledge" className="text-indigo-300 hover:text-indigo-200">Train knowledge →</Link>
+          </p>
+        )}
       </div>
+
+      {operational.length > 0 && (
+        <div>
+          <p className="text-[10px] font-mono uppercase tracking-wider text-neutral-500 mb-1">Operational conditions</p>
+          <p className="text-[10px] text-neutral-500 leading-snug mb-2">Not attacks: SENTRIX should stay quiet on these.</p>
+          <ul className="space-y-2">{operational.map(row)}</ul>
+        </div>
+      )}
     </div>
   );
 };

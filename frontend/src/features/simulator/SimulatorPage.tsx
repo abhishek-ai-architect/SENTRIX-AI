@@ -1,15 +1,15 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import {
-  AlertTriangle,
   Database,
   Flame,
   Globe,
+  GraduationCap,
   Lock,
   Pause,
   Play,
   Radio,
-  RefreshCw,
   ShieldAlert,
   Terminal,
   Zap,
@@ -25,10 +25,20 @@ import { SeverityBadge } from '@/components/ui/SeverityBadge';
 import { api } from '@/services/api/apiClient';
 import { useNotificationStore } from '@/stores/notificationStore';
 
+const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  BRUTE_FORCE: Lock,
+  PORT_SCAN: Globe,
+  SQLI: Database,
+  RANSOMWARE: ShieldAlert,
+  PRIVILEGE_ESCALATION: Terminal,
+  EXFILTRATION: Radio,
+};
+
 export const SimulatorPage: React.FC = () => {
   const { addToast } = useNotificationStore();
   const [burstCount, setBurstCount] = useState<number>(5);
   const [injectingScenario, setInjectingScenario] = useState<string | null>(null);
+  const [feederChoice, setFeederChoice] = useState<string | null>(null);
 
   const {
     data: status,
@@ -40,68 +50,18 @@ export const SimulatorPage: React.FC = () => {
     refetchInterval: 5000,
   });
 
-  const scenarios = [
-    {
-      id: 'BRUTE_FORCE',
-      name: 'SSH Credential Stuffing',
-      mitre: 'T1110.001',
-      severity: 'HIGH',
-      icon: Lock,
-      description:
-        'Simulates rapid distributed failed authentication attempts targeting root and service accounts on production bastion hosts.',
-      vector: 'External IP 198.51.100.42 &rarr; 10.0.1.15:22 (SSH)',
-    },
-    {
-      id: 'PORT_SCAN',
-      name: 'Horizontal Subnet Reconnaissance',
-      mitre: 'T1046',
-      severity: 'MEDIUM',
-      icon: Globe,
-      description:
-        'Probes sequential high-value service ports (21, 22, 80, 443, 3306, 3389) across internal subnets via TCP SYN packets.',
-      vector: 'Host 198.51.100.104 &rarr; 10.0.2.0/24 Subnet',
-    },
-    {
-      id: 'SQLI',
-      name: 'Web Application SQL Injection',
-      mitre: 'T1190',
-      severity: 'CRITICAL',
-      icon: Database,
-      description:
-        'Injects malicious SQL syntax fragments (UNION SELECT, DROP TABLE, 1=1) into public-facing customer API query parameters.',
-      vector: 'Origin 203.0.113.99 &rarr; 10.0.3.50:443 (/api/v1/customers)',
-    },
-    {
-      id: 'RANSOMWARE',
-      name: 'Ransomware C2 Beaconing',
-      mitre: 'T1071.001',
-      severity: 'CRITICAL',
-      icon: ShieldAlert,
-      description:
-        'Emulates high-entropy encrypted HTTPS POST heartbeats originating from an internal compromised workstation to adversary C2 domain.',
-      vector: 'Endpoint 10.0.4.88 &rarr; 198.51.100.254:443 (JA3 TLS anomaly)',
-    },
-    {
-      id: 'PRIVILEGE_ESCALATION',
-      name: 'Local Privilege Escalation',
-      mitre: 'T1068',
-      severity: 'CRITICAL',
-      icon: Terminal,
-      description:
-        'Emulates exploitation of Baron Samedit (CVE-2021-3156) sudo vulnerability attempting unauthorized root elevation.',
-      vector: 'Local host 10.0.1.15 (/usr/bin/sudo exploit payload)',
-    },
-    {
-      id: 'EXFILTRATION',
-      name: 'DNS Tunneling Data Exfiltration',
-      mitre: 'T1048',
-      severity: 'HIGH',
-      icon: Radio,
-      description:
-        'Transfers encoded multi-megabyte payloads disguised inside high-frequency DNS TXT queries to an adversary authoritative resolver.',
-      vector: 'Internal node 10.0.1.20 &rarr; 8.8.8.8:53 (exfil-c2.net)',
-    },
-  ];
+  // Only attacks SENTRIX has learned can be simulated; re-checked so newly trained (or deleted)
+  // knowledge shows up without a reload.
+  const { data: allScenarios = [], isLoading: scenariosLoading } = useQuery({
+    queryKey: ['simulatorScenarios'],
+    queryFn: () => api.getSimulatorScenarios(),
+    refetchInterval: 15000,
+  });
+  const scenarios = allScenarios.filter((sc) => sc.learned);
+  const locked = allScenarios.filter((sc) => !sc.learned);
+  const activeLearned = scenarios.find((sc) => sc.key === status?.active_scenario);
+  const feederScenario = feederChoice ?? activeLearned?.key ?? scenarios[0]?.key ?? null;
+  const scenarioName = (key?: string | null) => allScenarios.find((sc) => sc.key === key)?.name ?? key ?? '—';
 
   const handleTriggerBurst = async (scenarioId: string) => {
     setInjectingScenario(scenarioId);
@@ -126,13 +86,14 @@ export const SimulatorPage: React.FC = () => {
 
   const handleToggleAutomated = async () => {
     const nextState = !status?.is_running;
+    if (nextState && !feederScenario) return;
     try {
-      await api.toggleSimulator(nextState);
+      await api.toggleSimulator(nextState, nextState ? feederScenario ?? undefined : undefined);
       addToast({
         type: 'info',
         title: nextState ? 'Automated Generator Enabled' : 'Generator Paused',
         message: nextState
-          ? 'Background simulator will now periodically inject events.'
+          ? `Injecting ${scenarioName(feederScenario)} events every 15 seconds.`
           : 'Automated background generator has been suspended.',
       });
       refetch();
@@ -156,6 +117,7 @@ export const SimulatorPage: React.FC = () => {
           </div>
           <p className="text-xs text-neutral-400 max-w-xl">
             Safely test detection rules, LangGraph multi-agent investigations, and automated response plans by injecting controlled adversarial scenarios.
+            Only attacks SENTRIX has learned from trained knowledge are offered, so every injected scenario can be detected.
           </p>
         </div>
 
@@ -175,7 +137,26 @@ export const SimulatorPage: React.FC = () => {
             </select>
           </div>
 
+          <div className="flex items-center gap-2 bg-[#0E1118] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-neutral-300">
+            <span>Feeder:</span>
+            <select
+              aria-label="Auto feeder scenario"
+              value={feederScenario ?? ''}
+              disabled={!scenarios.length || !!status?.is_running}
+              onChange={(e) => setFeederChoice(e.target.value)}
+              className="bg-transparent text-indigo-400 font-semibold focus:outline-none cursor-pointer disabled:opacity-50 max-w-[220px]"
+            >
+              {!scenarios.length && <option value="">No learned attacks</option>}
+              {scenarios.map((sc) => (
+                <option key={sc.key} value={sc.key}>
+                  {sc.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <PremiumButton
+            disabled={!status?.is_running && !feederScenario}
             variant={status?.is_running ? 'danger' : 'secondary'}
             leftIcon={status?.is_running ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
             onClick={handleToggleAutomated}
@@ -221,62 +202,108 @@ export const SimulatorPage: React.FC = () => {
         <PremiumCard className="p-4 flex items-center justify-between">
           <div>
             <div className="text-[11px] text-neutral-400 uppercase tracking-wider font-semibold">
-              Current Scenario
+              {status?.is_running ? 'Feeding Scenario' : 'Available Scenarios'}
             </div>
             <div className="text-sm font-bold text-neutral-200 mt-0.5">
-              {status?.active_scenario || 'BRUTE_FORCE'}
+              {status?.is_running ? scenarioName(status?.active_scenario) : `${scenarios.length} learned attack${scenarios.length === 1 ? '' : 's'}`}
             </div>
           </div>
           <Flame className="w-5 h-5 text-amber-400" />
         </PremiumCard>
       </div>
 
-      {/* Scenarios Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {scenarios.map((sc) => {
-          const Icon = sc.icon;
-          const isInjecting = injectingScenario === sc.id;
-          return (
-            <PremiumCard key={sc.id} className="flex flex-col justify-between">
-              <div>
-                <PremiumCardHeader>
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/[0.08] flex items-center justify-center text-indigo-400">
-                      <Icon className="w-4 h-4" />
+      {/* Learned scenarios */}
+      {scenariosLoading ? (
+        <div className="text-xs text-neutral-500">Checking what SENTRIX has learned…</div>
+      ) : scenarios.length === 0 ? (
+        <PremiumCard className="p-8 text-center" data-testid="no-learned-scenarios">
+          <GraduationCap className="w-6 h-6 mx-auto text-neutral-500 mb-2" />
+          <h3 className="text-sm font-semibold text-white">No attacks learned yet</h3>
+          <p className="text-xs text-neutral-400 mt-1 max-w-md mx-auto">
+            Train a threat document (for example a MITRE ATT&amp;CK technique or a playbook) and SENTRIX learns its
+            patterns. Its attack then appears here, ready to simulate.
+          </p>
+          <Link to="/knowledge" className="inline-block mt-3 text-xs text-indigo-300 hover:text-indigo-200">
+            Go to Knowledge →
+          </Link>
+        </PremiumCard>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {scenarios.map((sc) => {
+            const Icon = ICONS[sc.key] ?? ShieldAlert;
+            const isInjecting = injectingScenario === sc.key;
+            return (
+              <PremiumCard key={sc.key} className="flex flex-col justify-between">
+                <div>
+                  <PremiumCardHeader>
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-lg bg-white/[0.04] border border-white/[0.08] flex items-center justify-center text-indigo-400">
+                        <Icon className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h3 className="text-xs font-semibold text-white">{sc.name}</h3>
+                        <div className="text-[10px] text-neutral-400 font-mono">
+                          {sc.category} · {sc.mitre}
+                        </div>
+                      </div>
                     </div>
-                    <div>
-                      <h3 className="text-xs font-semibold text-white">{sc.name}</h3>
-                      <div className="text-[10px] text-neutral-400 font-mono">{sc.mitre}</div>
+                    <SeverityBadge severity={sc.severity} size="sm" />
+                  </PremiumCardHeader>
+
+                  <PremiumCardBody>
+                    <p className="text-xs text-neutral-400 leading-relaxed mb-4">{sc.description}</p>
+                    <div className="p-2.5 rounded-lg bg-black/30 border border-white/[0.04] text-[11px] font-mono text-neutral-400 break-all">
+                      <span className="text-neutral-500">Vector: </span>
+                      {sc.vector}
                     </div>
-                  </div>
-                  <SeverityBadge severity={sc.severity} size="sm" />
-                </PremiumCardHeader>
+                    <div className="mt-3 text-[11px] text-neutral-400">
+                      <div className="flex items-center gap-1.5 text-emerald-300/80">
+                        <GraduationCap className="w-3.5 h-3.5" />
+                        <span>
+                          Learned · {sc.known_patterns} pattern{sc.known_patterns === 1 ? '' : 's'}
+                          {sc.detectable_patterns ? ` (${sc.detectable_patterns} auto-matched)` : ' (watch guidance)'}
+                        </span>
+                      </div>
+                      {sc.documents.length > 0 && (
+                        <ul className="mt-1 space-y-0.5 text-[10px] text-neutral-500">
+                          {sc.documents.slice(0, 3).map((d) => (
+                            <li key={d} className="truncate" title={d}>
+                              from {d}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </PremiumCardBody>
+                </div>
 
-                <PremiumCardBody>
-                  <p className="text-xs text-neutral-400 leading-relaxed mb-4">{sc.description}</p>
-                  <div className="p-2.5 rounded-lg bg-black/30 border border-white/[0.04] text-[11px] font-mono text-neutral-400">
-                    <span className="text-neutral-500">Vector: </span>
-                    <span dangerouslySetInnerHTML={{ __html: sc.vector }} />
-                  </div>
-                </PremiumCardBody>
-              </div>
+                <PremiumCardFooter>
+                  <span className="text-[11px] text-neutral-500 font-mono">{sc.event_type}</span>
+                  <PremiumButton
+                    size="sm"
+                    variant="primary"
+                    isLoading={isInjecting}
+                    leftIcon={<Flame className="w-3.5 h-3.5" />}
+                    onClick={() => handleTriggerBurst(sc.key)}
+                  >
+                    Inject Burst ({burstCount})
+                  </PremiumButton>
+                </PremiumCardFooter>
+              </PremiumCard>
+            );
+          })}
+        </div>
+      )}
 
-              <PremiumCardFooter>
-                <span className="text-[11px] text-neutral-500 font-mono">Simulated</span>
-                <PremiumButton
-                  size="sm"
-                  variant="primary"
-                  isLoading={isInjecting}
-                  leftIcon={<Flame className="w-3.5 h-3.5" />}
-                  onClick={() => handleTriggerBurst(sc.id)}
-                >
-                  Inject Burst ({burstCount})
-                </PremiumButton>
-              </PremiumCardFooter>
-            </PremiumCard>
-          );
-        })}
-      </div>
+      {locked.length > 0 && (
+        <p className="text-[11px] text-neutral-500">
+          {locked.length} more attack{locked.length === 1 ? '' : 's'} will appear here once SENTRIX learns{' '}
+          {locked.length === 1 ? 'it' : 'them'} from trained knowledge.{' '}
+          <Link to="/knowledge" className="text-indigo-300 hover:text-indigo-200">
+            Train knowledge →
+          </Link>
+        </p>
+      )}
     </div>
   );
 };

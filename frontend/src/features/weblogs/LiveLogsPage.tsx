@@ -39,7 +39,12 @@ export const LiveLogsPage: React.FC = () => {
   const [bursting, setBursting] = useState<string | null>(null);
   const { records, status, setStatus, state, error, pending } = useWebLogStream(paused);
 
-  const { data: scenarios = [] } = useQuery({ queryKey: ['weblogScenarios'], queryFn: () => api.getWebLogScenarios() });
+  // Re-checked regularly: training or deleting knowledge changes which attacks can be simulated.
+  const { data: scenarios = [] } = useQuery({
+    queryKey: ['weblogScenarios'],
+    queryFn: () => api.getWebLogScenarios(),
+    refetchInterval: 15000,
+  });
   const { data: stats } = useQuery({
     queryKey: ['weblogStats'],
     queryFn: () => api.getWebLogStats(),

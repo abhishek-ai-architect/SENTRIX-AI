@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
 from app.core.database import get_db
-from app.core.exceptions import NotFoundException
+from app.core.exceptions import NotFoundException, ValidationException
 from app.events.schemas import (
     PaginatedEventsResponse,
     SecurityEventCreate,
@@ -14,6 +14,7 @@ from app.events.schemas import (
 )
 from app.events.service import EventService
 from app.events.simulator import AttackSimulator
+from app.learning.coverage import EVENT_REQUIREMENTS, evaluate, load_rows
 from app.models.event import SecurityEvent
 from app.models.user import User
 
@@ -73,6 +74,36 @@ async def ingest_event(
 
 
 # Simulator endpoints
+async def _scenario_coverage(db: AsyncSession) -> dict:
+    rows = await load_rows(db)
+    return {key: evaluate(rows, req) for key, req in EVENT_REQUIREMENTS.items()}
+
+
+async def _require_learned(db: AsyncSession, scenario: str):
+    if scenario not in AttackSimulator.SCENARIOS:
+        raise ValidationException(f"Unknown scenario {scenario}")
+    cov = (await _scenario_coverage(db)).get(scenario)
+    if cov is None or not cov.is_known:
+        name = AttackSimulator.SCENARIOS[scenario]["name"]
+        raise ValidationException(f"{name} has not been learned yet: train a knowledge document about it "
+                                  "first, so SENTRIX can detect it")
+
+
+@router.get("/simulator/scenarios", response_model=list)
+async def list_simulator_scenarios(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Attack scenarios with their learned status. Only learned attacks can be simulated."""
+    coverage = await _scenario_coverage(db)
+    out = []
+    for meta in AttackSimulator.scenario_metadata():
+        cov = coverage.get(meta["key"])
+        out.append({**meta, "learned": bool(cov and cov.is_known),
+                    **(cov.to_dict() if cov else {"detectable_patterns": 0, "known_patterns": 0, "documents": []})})
+    return out
+
+
 @router.get("/simulator/status", response_model=SimulatorStatusResponse)
 async def get_simulator_status(
     current_user: User = Depends(get_current_user)
@@ -88,6 +119,7 @@ async def trigger_attack_burst(
     db: AsyncSession = Depends(get_db)
 ):
     """Trigger an immediate burst of simulated cybersecurity attack events."""
+    await _require_learned(db, payload.scenario)
     events_data = AttackSimulator.generate_burst(payload.scenario, count=payload.burst_count)
     created_events = []
     created_incidents = []
@@ -110,10 +142,13 @@ async def trigger_attack_burst(
 async def toggle_simulator(
     enable: bool = Query(...),
     scenario: Optional[str] = Query(None),
-    rate_per_minute: Optional[int] = Query(None),
-    current_user: User = Depends(get_current_user)
+    rate_per_minute: Optional[int] = Query(None, ge=1, le=120),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
 ):
-    """Toggle automated background attack simulator."""
+    """Toggle automated background attack simulator (learned attacks only)."""
+    if enable:
+        await _require_learned(db, scenario or AttackSimulator.get_status()["active_scenario"])
     AttackSimulator.set_running(enable, scenario=scenario, rate=rate_per_minute)
     return AttackSimulator.get_status()
 

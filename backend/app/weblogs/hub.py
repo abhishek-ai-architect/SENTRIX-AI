@@ -13,6 +13,7 @@ from collections import Counter, deque
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Deque, Dict, List, Optional, Set, Tuple
 
+from app.learning.coverage import WEBLOG_REQUIREMENTS
 from app.learning.matcher import Detection, PatternMatcher
 from app.learning.normalize import record_fields
 from app.weblogs.generator import APP_HOST, LEVEL_RANK, SCENARIOS, WebTrafficGenerator
@@ -31,13 +32,6 @@ SEVERITY_RANK = {"INFO": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
 # operational outage: customers hitting 5xx are not suspicious.
 SECURITY_SCENARIOS = frozenset({"CREDENTIAL_STUFFING", "WEB_SCANNER", "SQLI_PROBE", "XSS_PROBE",
                                 "PATH_TRAVERSAL", "BOT_SCRAPING"})
-
-# Simulator scenario -> (event type, ATT&CK base) of the learned patterns that would cover it.
-SCENARIO_COVERAGE: Dict[str, Tuple[str, Optional[str]]] = {
-    "CREDENTIAL_STUFFING": ("AUTH_FAILURE", None), "WEB_SCANNER": ("RECON", None),
-    "SQLI_PROBE": ("SQL_INJECTION", None), "XSS_PROBE": ("WEB_EXPLOIT", "T1189"),
-    "PATH_TRAVERSAL": ("WEB_EXPLOIT", "T1190"), "BOT_SCRAPING": ("WEB_SCRAPING", None),
-}
 
 Escalator = Callable[[Dict[str, Any], List[Detection]], Awaitable[Optional[str]]]
 HitSink = Callable[[Any, Dict[str, Any]], Awaitable[None]]
@@ -91,6 +85,10 @@ class WebLogHub:
             for key, intensity in scenarios.items():
                 if key not in SCENARIOS:
                     raise ValueError(f"Unknown scenario {key}")
+                if float(intensity) > 0 and not self.is_learned(key):
+                    raise ValueError(f"{SCENARIOS[key].name} has not been learned yet: train a knowledge document "
+                                     "about it first, so SENTRIX can detect it")
+            for key, intensity in scenarios.items():
                 self.scenarios[key] = max(0.0, min(1.0, float(intensity)))
         if running is not None and running != self.running:
             self.running = running
@@ -98,6 +96,19 @@ class WebLogHub:
                 self.started_at = datetime.now(timezone.utc)
                 self._ensure_task()
         return self.status()
+
+    def is_learned(self, key: str) -> bool:
+        """Attacks may only be simulated once SENTRIX has learned patterns that detect them;
+        operational conditions (e.g. an upstream outage) are always available."""
+        requirement = WEBLOG_REQUIREMENTS.get(key)
+        return requirement is None or self.matcher.covers(requirement)
+
+    def _prune_unlearned(self) -> None:
+        """Switch off attacks whose knowledge was deleted or disabled."""
+        for key, intensity in list(self.scenarios.items()):
+            if intensity > 0 and not self.is_learned(key):
+                self.scenarios[key] = 0.0
+                logger.info("Scenario %s switched off: no learned detection covers it any more", key)
 
     def _ensure_task(self) -> None:
         if self._task is None or self._task.done():
@@ -135,12 +146,16 @@ class WebLogHub:
     async def burst(self, scenario: str, count: int) -> List[Dict[str, Any]]:
         if scenario not in SCENARIOS:
             raise ValueError(f"Unknown scenario {scenario}")
+        if not self.is_learned(scenario):
+            raise ValueError(f"{SCENARIOS[scenario].name} has not been learned yet: train a knowledge document "
+                             "about it first, so SENTRIX can detect it")
         records = [self.generator.scenario(scenario) for _ in range(count)]
         await self.ingest(records)
         return records
 
     async def ingest(self, records: List[Dict[str, Any]]) -> None:
-        await self.matcher.refresh_if_stale()
+        if await self.matcher.refresh_if_stale():
+            self._prune_unlearned()
         now = time.monotonic()
         for r in records:
             detections = self.matcher.match(record_fields(r), source=r["client_ip"], now=now)
@@ -287,8 +302,7 @@ class WebLogHub:
         for scenario, row in by_scenario.items():
             # "learned" = SENTRIX has patterns for this attack (a miss is then a tuning issue,
             # e.g. a threshold not reached); otherwise it simply has not been taught yet.
-            event_type, mitre = SCENARIO_COVERAGE.get(scenario, ("", None))
-            row["learned"] = self.matcher.covers(event_type, mitre)
+            row["learned"] = self.is_learned(scenario)
             ttd = sorted(row.pop("_ttd", []))
             row["requests_to_detect"] = ttd[len(ttd) // 2] if ttd else None
         detected_sources = sum(1 for s in sources.values() if s["first"])

@@ -143,14 +143,20 @@ class PatternMatcher:
         self.load(rows, version)
         return True
 
+    async def refresh_with(self, factory: Any) -> None:
+        """Reload through a caller-owned session factory (Celery tasks run one event loop per task
+        and cannot reuse the shared engine's pooled connections)."""
+        version, rows = await _db_loader(factory)
+        self.load(rows, version)
+        self._checked_at = time.monotonic()
+
     @property
     def active_count(self) -> int:
         return len(self._compiled)
 
-    def covers(self, event_type: str, mitre_base: Optional[str] = None) -> bool:
-        """Is any active machine-matched pattern learned for this kind of attack?"""
-        return any(p.event_type == event_type and (not mitre_base or (p.mitre or "").split(".")[0] == mitre_base)
-                   for p in self._compiled)
+    def covers(self, requirement: Any) -> bool:
+        """Is any active machine-matched pattern learned for this attack (a coverage.Requirement)?"""
+        return requirement is not None and any(requirement.accepts(p.event_type, p.mitre) for p in self._compiled)
 
     def counts(self) -> Dict[str, int]:
         c = Counter(p.kind for p in self._compiled)
@@ -228,26 +234,26 @@ _COLUMNS = ("id", "kind", "name", "pattern", "match_field", "category", "mitre_t
             "true_positives", "false_positives")
 
 
-async def _db_version() -> Any:
+async def _db_version(factory: Any = None) -> Any:
     from sqlalchemy import func, select
 
     from app.core.database import AsyncSessionLocal
     from app.models.threat_pattern import ThreatPattern
 
-    async with AsyncSessionLocal() as session:
+    async with (factory or AsyncSessionLocal)() as session:
         row = (await session.execute(
             select(func.count(ThreatPattern.id), func.max(ThreatPattern.updated_at)))).one()
     return (row[0], row[1].isoformat() if row[1] else None)
 
 
-async def _db_loader() -> Tuple[Any, List[Dict[str, Any]]]:
+async def _db_loader(factory: Any = None) -> Tuple[Any, List[Dict[str, Any]]]:
     from sqlalchemy import select
 
     from app.core.database import AsyncSessionLocal
     from app.models.threat_pattern import ThreatPattern
 
-    version = await _db_version()
-    async with AsyncSessionLocal() as session:
+    version = await _db_version(factory)
+    async with (factory or AsyncSessionLocal)() as session:
         rows = (await session.execute(
             select(*[getattr(ThreatPattern, c) for c in _COLUMNS]).where(ThreatPattern.status == "ACTIVE")
         )).all()

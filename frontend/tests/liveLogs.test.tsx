@@ -77,7 +77,12 @@ function setup() {
   });
   vi.spyOn(api, 'getWebLogStats').mockResolvedValue(stats);
   vi.spyOn(api, 'getWebLogScenarios').mockResolvedValue([
-    { key: 'SQLI_PROBE', name: 'SQL injection probes', description: 'Probes', category: 'INITIAL_ACCESS', mitre: 'T1190', severity: 'CRITICAL', max_rate: 4 },
+    { key: 'SQLI_PROBE', name: 'SQL injection probes', description: 'Probes', category: 'INITIAL_ACCESS', mitre: 'T1190', severity: 'CRITICAL', max_rate: 4,
+      learned: true, operational: false, detectable_patterns: 6, learned_from: ['MITRE ATT&CK T1190'] },
+    { key: 'XSS_PROBE', name: 'Cross-site scripting probes', description: 'XSS', category: 'INITIAL_ACCESS', mitre: 'T1189', severity: 'HIGH', max_rate: 3,
+      learned: false, operational: false, detectable_patterns: 0, learned_from: [] },
+    { key: 'ERROR_STORM', name: 'Upstream outage', description: '5xx burst', category: 'AVAILABILITY', mitre: null, severity: 'MEDIUM', max_rate: 6,
+      learned: true, operational: true, detectable_patterns: 0, learned_from: [] },
   ]);
   const control = vi.spyOn(api, 'controlWebLogs').mockImplementation(async (body) => ({ ...status, ...('running' in body ? { running: !!body.running } : {}) }));
   const burst = vi.spyOn(api, 'burstWebLogs').mockResolvedValue({ scenario: 'SQLI_PROBE', records: 20, escalated: 1 });
@@ -181,7 +186,18 @@ describe('LiveLogsPage', () => {
 
     fireEvent.click(await screen.findByRole('switch', { name: 'SQL injection probes' }));
     await waitFor(() => expect(control).toHaveBeenCalledWith({ scenarios: { SQLI_PROBE: 0.5 } }));
-    fireEvent.click(screen.getByRole('button', { name: /Burst/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Burst/ })[0]);
     await waitFor(() => expect(burst).toHaveBeenCalledWith('SQLI_PROBE', 20));
+  });
+
+  it('lists only learned attacks, with operational conditions apart', async () => {
+    setup();
+    const panel = await screen.findByLabelText('Traffic simulator');
+    expect(await within(panel).findByRole('switch', { name: 'SQL injection probes' })).toBeInTheDocument();
+    expect(within(panel).queryByRole('switch', { name: 'Cross-site scripting probes' })).not.toBeInTheDocument();
+    expect(within(panel).getByText(/Learned from MITRE ATT&CK T1190/)).toBeInTheDocument();
+    expect(within(panel).getByText(/1 more attack unlocks once SENTRIX learns it/)).toBeInTheDocument();
+    expect(within(panel).getByText('Operational conditions')).toBeInTheDocument();
+    expect(within(panel).getByRole('switch', { name: 'Upstream outage' })).toBeInTheDocument();
   });
 });

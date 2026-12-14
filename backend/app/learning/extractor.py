@@ -134,7 +134,8 @@ PLAYBOOK: Tuple[Concept, ...] = (
     ),
     Concept(
         "WEB_SCANNER", "Vulnerability scanning",
-        r"vulnerability\s+scan|scanner|\bnikto\b|\bnuclei\b|\bnmap\b|port\s+scan|reconnaissance|t1595|t1046",
+        r"vulnerability\s+scan|web\s+(?:application\s+)?scan|\bnikto\b|\bnuclei\b|dirbuster|gobuster|wpscan|"
+        r"acunetix|forced\s+browsing|t1595",
         "RECONNAISSANCE", "T1595.003", "MEDIUM", "RECON",
         signatures=(
             ("Known scanner user agent", r"\b(?:nikto|nuclei|nmap|masscan|zgrab|dirbuster|gobuster|wpscan|acunetix|nessus)\b", "user_agent"),
@@ -144,6 +145,32 @@ PLAYBOOK: Tuple[Concept, ...] = (
         watch=(
             "A scan is a precursor: watch the same source for exploitation attempts on any path that returned 200.",
             "Check whether the scanner found exposed files (.env, .git) and rotate anything they contain.",
+        ),
+    ),
+    Concept(
+        "NETWORK_SCAN", "Network port scanning",
+        r"port\s+scan|\bnmap\b|masscan|\bsyn\b.{0,20}(?:scan|stealth)|network\s+service\s+discovery|t1046",
+        "DISCOVERY", "T1046", "MEDIUM", "PORT_SCAN",
+        signatures=(
+            ("TCP SYN / port probe", r"\bsyn\b.{0,40}\b(?:scan|probe|sweep)|\bport\s+(?:scan|probe|sweep)", "message"),
+            ("Scan type recorded by sensor", r"\bscan_type\b|\bsyn_stealth\b", "message"),
+        ),
+        watch=(
+            "Count distinct destination hosts and ports per source: a horizontal sweep hits many hosts on few ports, a vertical scan many ports on one host.",
+            "Check whether any probed service answered and was then accessed from the same source.",
+        ),
+    ),
+    Concept(
+        "PRIVILEGE_ESCALATION", "Privilege escalation",
+        r"privilege\s+escalation|\bsudo\b|setuid|cve-2021-3156|baron\s+samedit|t1068|root\s+elevation",
+        "PRIVILEGE_ESCALATION", "T1068", "CRITICAL", "PRIVILEGE_ESCALATION",
+        signatures=(
+            ("Sudo heap-overflow exploit (Baron Samedit)", r"cve-2021-3156|baron\s+samedit|sudo(?:edit)?\W{1,10}-s\W", "message"),
+            ("Unexpected root effective UID", r"\"euid\":\s*0\b", "message"),
+        ),
+        watch=(
+            "Compare the process's original and effective user IDs: a non-root user ending up with euid 0 outside sudo policy is an escalation.",
+            "Check the host's sudo version against CVE-2021-3156 and look for new SUID binaries or cron entries created afterwards.",
         ),
     ),
     Concept(
@@ -162,6 +189,7 @@ PLAYBOOK: Tuple[Concept, ...] = (
         "COMMAND_AND_CONTROL", "T1071.001", "CRITICAL", "C2_BEACON",
         signatures=(
             ("Beacon-like check-in path", r"/(?:beacon|gate\.php|submit\.php|check-?in|heartbeat)\b", "path"),
+            ("C2 heartbeat or beacon reported by sensor", r"\bc2\b.{0,40}\b(?:heartbeat|beacon)|\bbeacon_interval", "message"),
         ),
         watch=(
             "Look for fixed or jittered periodic outbound requests from one host to the same destination.",
@@ -172,6 +200,9 @@ PLAYBOOK: Tuple[Concept, ...] = (
         "EXFILTRATION", "Data exfiltration",
         r"exfiltrat|data\s+theft|t1048|t1041",
         "EXFILTRATION", "T1048", "CRITICAL", "DATA_EXFILTRATION",
+        signatures=(
+            ("DNS tunnelling (TXT query volume)", r"\bdns\b.{0,40}\b(?:txt|tunnel)|\"record_type\":\s*\"txt\"", "message"),
+        ),
         watch=("Compare outbound volume per host with its 30-day baseline; exfiltration shows as a sustained outlier.",),
     ),
 )
@@ -181,7 +212,7 @@ CONCEPTS_BY_KEY: Dict[str, Concept] = {c.key: c for c in PLAYBOOK}
 # --- document-specific evidence ---------------------------------------------------------------
 
 _WATCH_HEADING = re.compile(
-    r"^\s*#*\s*(?:detection|indicator|ioc|monitor|watch|hunt|signs?|what to look|telemetry|log pattern)",
+    r"^\s*#*\s*(?:detection|indicator|ioc|monitor|watch|hunt|signs?|what to look|telemetry|log pattern|common signatures?|signatures?)",
     re.IGNORECASE)
 _BULLET = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+(.{12,})$")
 _HEADING = re.compile(r"^\s*(?:#+\s+.+|[A-Z][A-Za-z0-9 &/()'-]{2,60}:)\s*$")

@@ -295,6 +295,22 @@ export interface DashboardMetrics {
   }>;
 }
 
+export interface SimulatorScenario {
+  key: string;
+  name: string;
+  category: string;
+  description: string;
+  vector: string;
+  mitre: string | null;
+  severity: string;
+  event_type: string;
+  /** Any learned pattern (including watch guidance) exists for this technique. */
+  learned: boolean;
+  detectable_patterns: number;
+  known_patterns: number;
+  documents: string[];
+}
+
 export interface SimulatorStatus {
   is_running: boolean;
   active_scenario?: string | null;
@@ -566,6 +582,12 @@ export interface WebLogScenario {
   mitre: string | null;
   severity: string;
   max_rate: number;
+  /** Operational condition (e.g. upstream outage), not an attack: always available. */
+  operational?: boolean;
+  /** SENTRIX has active learned patterns that detect this attack. */
+  learned?: boolean;
+  detectable_patterns?: number;
+  learned_from?: string[];
 }
 
 export interface WebLogStats {
