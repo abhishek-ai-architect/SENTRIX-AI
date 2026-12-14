@@ -55,6 +55,10 @@ export interface AskState {
   thinkingChars: number;
   answerModel: string;
   fallback: boolean;
+  /** Why the offline engine answered (model inactive, failed, or skipped by the breaker). */
+  fallbackReason: string | null;
+  /** Set while a transient model failure is being retried. */
+  retrying: string | null;
   citations: GraphAskCitation[];
   retrievalMs: number | null;
   totalMs: number | null;
@@ -90,6 +94,8 @@ const initialState = (): AskState => ({
   thinkingChars: 0,
   answerModel: '',
   fallback: false,
+  fallbackReason: null,
+  retrying: null,
   citations: [],
   retrievalMs: null,
   totalMs: null,
@@ -215,12 +221,14 @@ export function useGraphAsk() {
           delay: askPace.typing,
           apply: (s: AskState) => ({ ...s, answer: s.answer + piece }),
         }));
+      case 'answer_retry':
+        return [{ delay: 0, apply: (s) => ({ ...s, retrying: event.reason }) }];
       case 'answer_done':
         return [
           {
             delay: 0,
             apply: (s) =>
-              step({ ...s, answerModel: event.model, fallback: event.fallback, citations: event.citations }, 'answer', 'done'),
+              step({ ...s, answerModel: event.model, fallback: event.fallback, fallbackReason: event.fallback_reason ?? null, retrying: null, citations: event.citations }, 'answer', 'done'),
           },
         ];
       case 'done':

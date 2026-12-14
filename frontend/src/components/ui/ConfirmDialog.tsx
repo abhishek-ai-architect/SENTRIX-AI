@@ -13,6 +13,9 @@ interface ConfirmDialogProps {
   cancelLabel?: string;
   isDestructive?: boolean;
   isLoading?: boolean;
+  /** Extra content between the description and the buttons (e.g. a typed confirmation). */
+  children?: React.ReactNode;
+  confirmDisabled?: boolean;
 }
 
 export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
@@ -25,6 +28,8 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   cancelLabel = 'Cancel',
   isDestructive = false,
   isLoading = false,
+  children,
+  confirmDisabled = false,
 }) => {
   return (
     <PremiumModal isOpen={isOpen} onClose={onClose} maxWidth="sm">
@@ -40,6 +45,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         </div>
         <h3 className="text-base font-semibold text-white mb-2">{title}</h3>
         <p className="text-xs text-neutral-400 mb-6 max-w-xs">{description}</p>
+        {children && <div className="w-full mb-5 text-left">{children}</div>}
         <div className="flex items-center gap-3 w-full">
           <PremiumButton
             variant="secondary"
@@ -54,6 +60,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             className="flex-1"
             onClick={onConfirm}
             isLoading={isLoading}
+            disabled={confirmDisabled}
           >
             {confirmLabel}
           </PremiumButton>

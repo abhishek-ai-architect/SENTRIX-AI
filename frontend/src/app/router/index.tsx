@@ -18,6 +18,9 @@ const DashboardPage = lazy(() =>
 const SimulatorPage = lazy(() =>
   import('@/features/simulator/SimulatorPage').then((m) => ({ default: m.SimulatorPage }))
 );
+const LiveLogsPage = lazy(() =>
+  import('@/features/weblogs/LiveLogsPage').then((m) => ({ default: m.LiveLogsPage }))
+);
 const EventsPage = lazy(() =>
   import('@/features/events/EventsPage').then((m) => ({ default: m.EventsPage }))
 );
@@ -41,6 +44,9 @@ const KnowledgePage = lazy(() =>
 );
 const KnowledgeGraphPage = lazy(() =>
   import('@/features/knowledge/graph/KnowledgeGraphPage').then((m) => ({ default: m.KnowledgeGraphPage }))
+);
+const LearnedDetectionsPage = lazy(() =>
+  import('@/features/knowledge/detections/LearnedDetectionsPage').then((m) => ({ default: m.LearnedDetectionsPage }))
 );
 const KnowledgeDetailPage = lazy(() =>
   import('@/features/knowledge/KnowledgeDetailPage').then((m) => ({ default: m.KnowledgeDetailPage }))
@@ -145,6 +151,14 @@ export const router = createBrowserRouter([
         ),
       },
       {
+        path: '/logs',
+        element: (
+          <SuspenseWrapper>
+            <LiveLogsPage />
+          </SuspenseWrapper>
+        ),
+      },
+      {
         path: '/events',
         element: (
           <SuspenseWrapper>
@@ -213,6 +227,14 @@ export const router = createBrowserRouter([
         element: (
           <SuspenseWrapper>
             <KnowledgeGraphPage />
+          </SuspenseWrapper>
+        ),
+      },
+      {
+        path: '/knowledge/detections',
+        element: (
+          <SuspenseWrapper>
+            <LearnedDetectionsPage />
           </SuspenseWrapper>
         ),
       },

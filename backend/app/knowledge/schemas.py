@@ -50,6 +50,7 @@ class KnowledgeDocSummary(BaseModel):
     extraction_method: Optional[str] = None
     entity_count: int = 0
     relation_count: int = 0
+    pattern_count: int = 0
 
 
 class KnowledgeDocResponse(KnowledgeDocSummary):
@@ -103,12 +104,21 @@ class KnowledgeGraphResponse(BaseModel):
     total_relations: int
 
 
+class KnowledgeWipeResponse(BaseModel):
+    documents: int
+    chunks: int
+    entities: int
+    relations: int
+    patterns: int
+
+
 class KnowledgeStatsResponse(BaseModel):
     documents_total: int
     documents_by_status: Dict[str, int]
     chunks: int
     entities: int
     relations: int
+    patterns: int = 0
     embedding_model: str
     embedding_dimension: int
     embedding_backend: str  # fastembed-onnx | hash-fallback

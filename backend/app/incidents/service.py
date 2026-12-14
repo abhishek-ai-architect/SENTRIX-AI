@@ -114,6 +114,60 @@ class IncidentService:
         return incident
 
     @staticmethod
+    async def record_verdict(
+        db: AsyncSession,
+        incident_id: str,
+        verdict: str,
+        user: User,
+        notes: Optional[str] = None,
+    ) -> Tuple[Incident, List[Dict[str, Any]]]:
+        """Analyst verdict on an incident; teaches the learned patterns that raised it.
+
+        TRUE_POSITIVE raises the confidence of every learned pattern that fired on the incident's
+        events; FALSE_POSITIVE lowers it (and closes the incident). Changing a verdict reverses
+        the earlier one first, so each incident counts once.
+        """
+        from app.core.exceptions import ValidationException
+        from app.learning.store import VERDICTS, apply_verdict, pattern_ids_from_events, revert_verdict
+        from app.models.audit import AuditLog
+
+        verdict = verdict.upper()
+        if verdict not in VERDICTS:
+            raise ValidationException("verdict must be TRUE_POSITIVE or FALSE_POSITIVE")
+        incident = await IncidentService.get_incident(db, incident_id)
+        events = await IncidentService.get_incident_events(db, incident_id)
+        pattern_ids = pattern_ids_from_events(events)
+        previous = incident.analyst_verdict
+        changes: List[Dict[str, Any]] = []
+        if previous != verdict:
+            if previous in VERDICTS:
+                await revert_verdict(db, pattern_ids, previous)
+            changes = await apply_verdict(db, pattern_ids, verdict)
+        incident.analyst_verdict = verdict
+        now = datetime.now(timezone.utc)
+        if verdict == "FALSE_POSITIVE":
+            incident.status = "CLOSED"
+        label = "true positive" if verdict == "TRUE_POSITIVE" else "false positive"
+        incident.investigation_notes = (
+            f"{incident.investigation_notes or ''}\n[{now.isoformat()}] {user.username} marked this incident as a "
+            f"{label}; {len(changes)} learned pattern(s) updated.{(' ' + notes) if notes else ''}"
+        ).strip()
+        incident.updated_at = now
+        db.add(AuditLog(
+            user_id=user.id, action="INCIDENT_VERDICT", resource_type="incident", resource_id=incident.id,
+            details={"verdict": verdict, "previous": previous, "patterns": [c["pattern_id"] for c in changes]},
+        ))
+        await db.commit()
+        await db.refresh(incident)
+        await RealtimePublisher.publish(
+            channel="incidents",
+            message_type="INCIDENT_STATUS_CHANGED",
+            data={"id": incident.id, "status": incident.status, "severity": incident.severity,
+                  "updated_at": incident.updated_at.isoformat()},
+        )
+        return incident, changes
+
+    @staticmethod
     async def approve_response_plan(
         db: AsyncSession,
         incident_id: str,

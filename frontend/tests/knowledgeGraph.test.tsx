@@ -521,4 +521,15 @@ describe('ask the graph', () => {
     const link = props.graphData.links.find((l: any) => l.id === 'r1');
     expect(props.linkDirectionalParticles(link)).toBe(4);
   });
+
+  it('explains why the offline engine answered', async () => {
+    const failed: GraphAskEvent[] = [
+      ...askEvents.slice(0, 7),
+      { type: 'answer_delta', text: 'Offline answer.' },
+      { type: 'answer_done', model: 'sentrix-heuristic-v1', fallback: true, fallback_reason: 'openrouter/x rate-limited the request (free models are throttled)', citations: [] },
+      { type: 'done', retrieval_ms: 9, total_ms: 3000 },
+    ];
+    await askOnPage(failed);
+    expect(await screen.findByRole('status')).toHaveTextContent('The AI model did not answer: openrouter/x rate-limited the request');
+  });
 });

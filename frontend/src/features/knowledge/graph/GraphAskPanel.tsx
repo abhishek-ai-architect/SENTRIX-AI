@@ -478,6 +478,11 @@ export const GraphTracePanel: React.FC<{
                   </span>
                 )}
               </div>
+              {state.fallback && state.fallbackReason && state.steps.answer === 'done' && (
+                <p role="status" className="mb-2 rounded-md border border-[#fbb315]/35 bg-[#fbb315]/10 px-2 py-1.5 text-[11px] text-[#fde3a1]">
+                  The AI model did not answer: {state.fallbackReason}. Showing the offline engine's answer from the same retrieved context.
+                </p>
+              )}
               {state.answer ? (
                 <AnswerBody
                   text={state.answer}
@@ -489,7 +494,9 @@ export const GraphTracePanel: React.FC<{
               ) : (
                 <p className="flex items-center gap-2 text-xs text-neutral-400" data-testid="answer-pending">
                   <Loader2 className="w-3 h-3 animate-spin" />
-                  {state.thinkingChars > 0
+                  {state.retrying
+                    ? `${state.retrying}; retrying once…`
+                    : state.thinkingChars > 0
                     ? `Model is reasoning over the retrieved context… (~${Math.round(state.thinkingChars / 4)} tokens)`
                     : 'Writing from the retrieved context…'}
                 </p>

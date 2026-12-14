@@ -140,6 +140,9 @@ class KnowledgeService:
         chunks = (await db.execute(select(func.count()).select_from(KnowledgeChunk))).scalar_one()
         entities = (await db.execute(select(func.count()).select_from(KnowledgeEntity))).scalar_one()
         relations = (await db.execute(select(func.count()).select_from(KnowledgeRelation))).scalar_one()
+        from app.models.threat_pattern import ThreatPattern
+
+        patterns = (await db.execute(select(func.count()).select_from(ThreatPattern))).scalar_one()
         model = EmbeddingModel.get()
         return KnowledgeStatsResponse(
             documents_total=sum(counts.values()),
@@ -147,6 +150,7 @@ class KnowledgeService:
             chunks=chunks,
             entities=entities,
             relations=relations,
+            patterns=patterns,
             embedding_model=model.model_name,
             embedding_dimension=model.dim,
             embedding_backend="fastembed-onnx" if model.is_neural else "hash-fallback",
@@ -272,6 +276,25 @@ class KnowledgeService:
         ))
         await db.commit()
         await delete_document(doc_id, AsyncSessionLocal)
+
+    @staticmethod
+    async def delete_all(db: AsyncSession, user: User) -> Dict[str, int]:
+        """Wipe every knowledge document with its chunks, embeddings, graph and learned patterns."""
+        from app.rag.pipeline import delete_all_documents
+
+        titles = (await db.execute(select(KnowledgeDocument.id, KnowledgeDocument.title))).all()
+        # One audit row per document doubles as a tombstone: seeding skips deleted defaults.
+        for doc_id, title in titles:
+            db.add(AuditLog(
+                user_id=user.id, action="KNOWLEDGE_DOCUMENT_DELETED", resource_type="knowledge_document",
+                resource_id=doc_id, details={"title": title, "bulk": True},
+            ))
+        db.add(AuditLog(
+            user_id=user.id, action="KNOWLEDGE_BASE_WIPED", resource_type="knowledge_document",
+            resource_id="*", details={"documents": len(titles)},
+        ))
+        await db.commit()
+        return await delete_all_documents(AsyncSessionLocal)
 
     # ------------------------------------------------------------------ retrieval
     @staticmethod

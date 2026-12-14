@@ -75,5 +75,28 @@ DETECTION_RULES: List[DetectionRule] = [
         threshold_count=1,
         time_window_seconds=60
     ),
+    DetectionRule(
+        rule_id="RULE-007",
+        name="Web Login Credential Stuffing",
+        description="Repeated failed logins against a web application from the same client, typical of automated credential stuffing.",
+        mitre_technique_id="T1110.004",
+        attack_category="CREDENTIAL_ACCESS",
+        severity="HIGH",
+        threshold_count=3,
+        time_window_seconds=120
+    ),
+    DetectionRule(
+        rule_id="RULE-008",
+        name="Web Application Vulnerability Scanning",
+        description="Automated probing of well-known sensitive paths and admin endpoints on a web application.",
+        mitre_technique_id="T1595.003",
+        attack_category="RECONNAISSANCE",
+        severity="MEDIUM",
+        threshold_count=3,
+        time_window_seconds=120
+    ),
 ]
+
+RULES_BY_ID = {r.rule_id: r for r in DETECTION_RULES}
+WEB_PROTOCOLS = {"HTTP", "HTTPS"}
 

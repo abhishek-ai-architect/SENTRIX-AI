@@ -87,6 +87,7 @@ export interface Incident {
   approved_by_id?: string | null;
   created_at: string;
   updated_at: string;
+  analyst_verdict?: 'TRUE_POSITIVE' | 'FALSE_POSITIVE' | null;
 }
 
 export interface AgentRun {
@@ -110,6 +111,7 @@ export type KnowledgeStage =
   | 'CHUNKING'
   | 'EMBEDDING'
   | 'EXTRACTING'
+  | 'LEARNING'
   | 'GRAPH'
   | 'INDEXING'
   | 'INDEXED'
@@ -149,6 +151,8 @@ export interface KnowledgeDocument {
   extraction_method?: string | null;
   entity_count: number;
   relation_count: number;
+  /** Detection patterns learned from this document (signatures, IOCs, thresholds, watch items). */
+  pattern_count?: number;
 }
 
 export interface KnowledgeUploadResult {
@@ -168,6 +172,7 @@ export interface KnowledgeStats {
   chunks: number;
   entities: number;
   relations: number;
+  patterns?: number;
   embedding_model: string;
   embedding_dimension: number;
   embedding_backend: 'fastembed-onnx' | 'hash-fallback';
@@ -501,6 +506,182 @@ export type GraphAskEvent =
   | { type: 'answer_start'; model: string }
   | { type: 'answer_thinking'; chars: number }
   | { type: 'answer_delta'; text: string }
-  | { type: 'answer_done'; model: string; fallback: boolean; citations: GraphAskCitation[] }
+  | { type: 'answer_retry'; reason: string }
+  | { type: 'answer_done'; model: string; fallback: boolean; fallback_reason?: string | null; citations: GraphAskCitation[] }
   | { type: 'done'; retrieval_ms: number; total_ms: number }
   | { type: 'error'; message: string };
+
+/* ---------- Live web logs (synthetic traffic) ---------- */
+
+export type WebLogLevel = 'INFO' | 'WARN' | 'ERROR' | 'CRITICAL';
+
+export interface WebLogThreat {
+  scenario: string;
+  category: string;
+  signature: string;
+  mitre: string | null;
+  severity: string;
+}
+
+export interface WebLogRecord {
+  id: string;
+  timestamp: string;
+  host: string;
+  method: string;
+  path: string;
+  query: string;
+  status: number;
+  latency_ms: number;
+  bytes: number;
+  client_ip: string;
+  user_agent: string;
+  referer: string;
+  level: WebLogLevel;
+  message: string;
+  /** Simulator ground truth (what the attack generator injected); not what SENTRIX detected. */
+  threat: WebLogThreat | null;
+  /** Learned patterns that fired on this request: SENTRIX's own detection. */
+  detections?: LearnedDetection[];
+  /** Set when the record was escalated into a SENTRIX security event. */
+  event_id?: string;
+}
+
+export interface WebLogStatus {
+  running: boolean;
+  rate_per_second: number;
+  scenarios: Record<string, number>;
+  host: string;
+  buffered: number;
+  started_at: string | null;
+  total_records: number;
+  escalated_events: number;
+  subscribers: number;
+}
+
+export interface WebLogScenario {
+  key: string;
+  name: string;
+  description: string;
+  category: string;
+  mitre: string | null;
+  severity: string;
+  max_rate: number;
+}
+
+export interface WebLogStats {
+  window_seconds: number;
+  requests: number;
+  rps: number;
+  status_classes: Record<'2xx' | '3xx' | '4xx' | '5xx', number>;
+  levels: Record<WebLogLevel, number>;
+  threats: Record<string, number>;
+  unique_clients: number;
+  p95_latency_ms: number;
+  top_paths: { path: string; count: number }[];
+  top_clients: { client_ip: string; count: number; flagged: boolean }[];
+  series: { t: number; '2xx': number; '3xx': number; '4xx': number; '5xx': number }[];
+  escalated_events: number;
+  running: boolean;
+  detection?: DetectionCoverage;
+}
+
+export type WebLogStreamEvent =
+  | { type: 'snapshot'; records: WebLogRecord[]; status: WebLogStatus }
+  | { type: 'batch'; records: WebLogRecord[] }
+  | { type: 'ping'; status: WebLogStatus }
+  | { type: 'cleared' };
+
+// --- Threat-pattern learning ---------------------------------------------------------------
+export type PatternKind = 'SIGNATURE' | 'IOC' | 'THRESHOLD' | 'WATCH';
+export type PatternStatus = 'ACTIVE' | 'DISABLED' | 'NOISY';
+
+export interface ThreatPattern {
+  id: string;
+  document_id?: string | null;
+  document_title?: string | null;
+  kind: PatternKind;
+  name: string;
+  pattern: string;
+  match_field: string;
+  category: string;
+  mitre_technique?: string | null;
+  severity: string;
+  event_type: string;
+  threshold_count?: number | null;
+  threshold_window_seconds?: number | null;
+  rationale: string;
+  evidence: string;
+  learned_by: string;
+  status: PatternStatus;
+  confidence: number;
+  prior_confidence: number;
+  hits: number;
+  true_positives: number;
+  false_positives: number;
+  last_matched_at?: string | null;
+  created_at: string;
+  updated_at: string;
+  enabled_note?: string | null;
+}
+
+export interface LearningSummary {
+  total: number;
+  documents: number;
+  by_kind: Partial<Record<PatternKind, number>>;
+  by_status: Record<PatternStatus, number>;
+  hits: number;
+  true_positives: number;
+  false_positives: number;
+  techniques: { technique: string | null; category: string; patterns: number; kinds: Partial<Record<PatternKind, number>>; hits: number }[];
+  live_matcher: { active: number; by_kind: Partial<Record<PatternKind, number>> };
+}
+
+/** A learned pattern that fired on a log record or security event. */
+export interface LearnedDetection {
+  pattern_id: string;
+  name: string;
+  kind: PatternKind;
+  category: string;
+  mitre_technique?: string | null;
+  severity: string;
+  event_type: string;
+  confidence: number;
+  matched: string;
+  events?: number;
+}
+
+export interface PatternTestResult {
+  detections: LearnedDetection[];
+  patterns_evaluated: number;
+  note: string;
+}
+
+export interface KnowledgeWipeResult {
+  documents: number;
+  chunks: number;
+  entities: number;
+  relations: number;
+  patterns: number;
+}
+
+export interface VerdictResult {
+  incident: Incident;
+  pattern_updates: { pattern_id: string; name: string; before: number; after: number; status: PatternStatus }[];
+}
+
+export interface DetectionCoverage {
+  learned_patterns: number;
+  patterns_by_kind: Partial<Record<PatternKind, number>>;
+  attack_requests: number;
+  detected_attack_requests: number;
+  missed_attack_requests: number;
+  false_alarms: number;
+  attack_sources: number;
+  detected_sources: number;
+  source_recall: number | null;
+  recall: number | null;
+  precision: number | null;
+  /** learned = SENTRIX has active patterns for this attack type (a miss is then a tuning issue). */
+  by_scenario: Record<string, { total: number; detected: number; sources?: number; detected_sources?: number; requests_to_detect: number | null; learned?: boolean }>;
+  top_patterns: { pattern_id: string; name: string; hits: number }[];
+}

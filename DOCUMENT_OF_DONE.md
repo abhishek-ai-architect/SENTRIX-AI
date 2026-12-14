@@ -272,5 +272,59 @@ This living document tracks the end-to-end completion criteria, architectural de
 
 **Not verified**: the 3D view on a real GPU (headless Edge used SwiftShader). Other LLM providers' streaming behaviour; Groq, OpenAI, NVIDIA NIM and Ollama get the larger budget and the offline fallback but no `reasoning_effort`.
 
+### 9. Phase 15: Live Log Console & Simulated Web Traffic (2026-12-14)
+**Scope**: a live log console with status codes and colour-highlighted warnings, fed by richer simulated web traffic, entirely synthetic and generated inside SENTRIX.
+
+**Deliverables**
+- Backend `app/weblogs/`:
+  - a seedable generator (baseline plus 7 patterns);
+  - a hub (ring buffer, 250 ms ticks, fan-out, 60 s stats, throttled escalation into security events);
+  - router: `GET /weblogs/stream` (NDJSON), plus status, scenarios, stats, recent, control, burst and clear.
+- Detection: `RULE-007` Web Login Credential Stuffing and `RULE-008` Web Application Vulnerability Scanning. HTTP(S) telemetry no longer falls into the SSH brute-force and port-scan rules.
+- Frontend `/logs` (**Live Log Console** in the sidebar): stream state pill, 9 KPIs, a per-second stacked status chart with tooltip and legend, top clients (FLAGGED) and top paths, the colour-coded console (filters, follow tail, pause with a new-line count, 600-row render cap), a detail panel, and traffic controls (baseline rate, per-pattern switch, intensity and burst).
+
+**Automated tests**: backend `pytest` **76 passed** (13 new in `tests/test_weblogs.py`: reserved addresses, level and status consistency, every pattern classified, the credential-stuffing progression, rate scaling, hub fan-out, stats and escalation throttling, the control loop, outage clients not flagged, web rule matching). Frontend `vitest` **47 passed** (6 new in `tests/liveLogs.test.tsx`: encoding and combined log format, streaming with batches and clear, filters, pause/resume, detail with event link, generator control). `tsc` is clean.
+
+**Live verification (http://localhost:8080)**
+| Check | Result |
+|---|---|
+| Stream through nginx | Snapshot, then a batch every ~250 ms (not buffered) |
+| 10 req/s baseline plus 3 patterns | 23.5 req/s measured, against 23.2 expected from the configured rates |
+| Escalation | 14 events in ~12 s from 6 attacker addresses, `payload_json.source = web_access_log` |
+| Incidents | *Web Application SQL Injection Attempt* (CRITICAL) and four *Web Login Credential Stuffing* (HIGH), opened automatically |
+| Headless Edge (start, patterns, critical row detail, threats only, pause) | No page or console errors |
+
+**Defects found and fixed during verification**: the Escalated KPI stayed at 0 under continuous traffic, because status only rode on idle heartbeats; it now comes from `/weblogs/stats`. Customers hit by the upstream outage showed as FLAGGED; only threat patterns flag clients now.
+
+The generator was left **stopped** after verification.
+
 ---
-*Last Updated: 2026-12-14: Phase 14 Graph Explorer v2 & Ask the Graph verified (previous: Phase 13 Knowledge Graph Explorer).*
+### 10. Phase 16: Threat-Pattern Learning, Knowledge Deletion & Fallback Transparency (2026-12-14)
+**Scope**: (a) explain why *Ask the graph* answered with the offline engine; (b) learn detection patterns from trained knowledge so the agents flag threats live and improve from analyst feedback; (c, d) delete knowledge, one document or all of it, from the database, embeddings, graph and index.
+
+**Deliverables**
+- (a) `graph_ask` retries a transient failure once (`answer_retry`) and reports `fallback_reason` (model inactive, rate-limited, timed out, skipped by the 60 s breaker); the answer card shows it. The configured OpenRouter free model is intermittently **rate-limited**, which caused the fallback.
+- (b) `app/learning/` (extractor, validation, LLM pass, matcher, store, router), migration `0004_threat_patterns` (`threat_patterns`, `knowledge_documents.pattern_count`, `incidents.analyst_verdict`), the `LEARNING` training stage, web-log detection driven by learned patterns with a ground-truth coverage score, event-ingest annotation, `POST /incidents/{id}/verdict`, and learned context for the Triage and Investigation agents. UI: `/knowledge/detections`, the coverage strip and detection/ground-truth panels on `/logs`, and the verdict card on incidents.
+- (c, d) `DELETE /knowledge?confirm=DELETE ALL` (admin) and a **Delete all** button with typed confirmation; per-card delete now also available to admins for seeded documents; deletion tombstones prevent re-seeding.
+
+**Automated tests**: backend `pytest` **90 passed** (13 new in `tests/test_learning.py`; `test_weblogs.py` updated to learned detection; graph-ask retry test). Frontend `vitest` **51 passed** (3 new in `tests/learnedDetections.test.tsx`, plus a fallback-reason test; live-log tests updated). `tsc` clean.
+
+**Live verification (http://localhost:8080)**
+| Check | Result |
+|---|---|
+| Backfill at boot | 53 patterns learned for 9 previously trained documents |
+| Live coverage, 5 attack patterns | 9/10 attackers caught, precision 100 %, 0 false alarms; SQLi, XSS and scanner caught on the 1st request, credential stuffing after 5 (threshold) |
+| Learning closes a gap | Path traversal 0/27 detected → trained a 1-chunk playbook (6 s) → 27/27, caught on the 1st request; overall 10/10 attackers |
+| Verdict loop | Confirm: confidence 60 % → 68 %; repeat: no change; flip to FP: 48 % and incident closed; flip back restores |
+| Single delete | Document, chunk, embedding, entity, relation and 8 pattern rows → 0; index 40 → 39 chunks; its detections stop firing |
+| Delete all (on a cloned database) | 9 docs, 39 chunks, 120 entities, 171 relations, 53 patterns → 0; index empty. Live data untouched |
+| Re-seed after deleting a default (clone) | Skipped as deleted |
+| Guard | `DELETE /knowledge` without `confirm=DELETE ALL` → 422 |
+| Headless Edge (knowledge, delete-all dialog, detections, logs, incident) | No page errors |
+
+**Defects found and fixed during verification**: failed-login threshold counted WAF 403s (XSS probes looked like logins), now `401/429` on login endpoints; a hot source's success-after-failures was not flagged; "rejected requests" thresholds and URL-encoded quoted literals were not learned; reference URLs in an uploaded paper were learned as IOCs (citation lines, URL-internal words and weak words such as "phishing" no longer count as IOC context).
+
+**Not verified**: the LLM pattern pass end to end (the free model was rate-limited during training; the heuristic result was kept and `llm_error: RATE_LIMITED` recorded).
+
+---
+*Last Updated: 2026-12-14: Phase 16 Threat-Pattern Learning & Knowledge Deletion verified (previous: Phase 15 Live Log Console & Simulated Web Traffic).*

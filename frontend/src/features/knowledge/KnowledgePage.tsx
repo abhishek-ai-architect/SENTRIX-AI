@@ -13,6 +13,7 @@ import {
   Library,
   Network,
   Plus,
+  Radar,
   Share2,
   Trash2,
 } from 'lucide-react';
@@ -29,7 +30,7 @@ import { SearchInput } from '@/components/ui/SearchInput';
 import { SkeletonLoader } from '@/components/ui/SkeletonLoader';
 import { api } from '@/services/api/apiClient';
 import { useAuthStore } from '@/stores/authStore';
-import { KnowledgeDocument, KnowledgeStatus } from '@/types';
+import { KnowledgeDocument, KnowledgeStatus, KnowledgeWipeResult } from '@/types';
 import { RetrievalPlayground } from './components/RetrievalPlayground';
 import { KnowledgeStatusBadge, TrainingBar } from './components/TrainingProgress';
 import { UploadKnowledgeModal } from './components/UploadKnowledgeModal';
@@ -47,6 +48,10 @@ export const KnowledgePage: React.FC = () => {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [playgroundOpen, setPlaygroundOpen] = useState(false);
   const [toDelete, setToDelete] = useState<KnowledgeDocument | null>(null);
+  const [wipeOpen, setWipeOpen] = useState(false);
+  const [wipeConfirm, setWipeConfirm] = useState('');
+  const [wiped, setWiped] = useState<KnowledgeWipeResult | null>(null);
+  const isAdmin = user?.role === 'admin';
 
   const { data: documents = [], isLoading } = useQuery({
     queryKey: ['knowledgeDocs', selectedCategory],
@@ -67,14 +72,29 @@ export const KnowledgePage: React.FC = () => {
     mutationFn: (id: string) => api.trainKnowledgeDocument(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['knowledgeDocs'] }),
   });
+  const invalidateKnowledge = () => {
+    ['knowledgeDocs', 'knowledgeStats', 'learningSummary', 'learnedPatterns', 'graphExplore'].forEach((key) =>
+      queryClient.invalidateQueries({ queryKey: [key] })
+    );
+  };
   const remove = useMutation({
     mutationFn: (id: string) => api.deleteKnowledgeDocument(id),
     onSuccess: () => {
       setToDelete(null);
-      queryClient.invalidateQueries({ queryKey: ['knowledgeDocs'] });
-      queryClient.invalidateQueries({ queryKey: ['knowledgeStats'] });
+      invalidateKnowledge();
     },
   });
+  const wipe = useMutation({
+    mutationFn: () => api.deleteAllKnowledge(),
+    onSuccess: (result) => {
+      setWipeOpen(false);
+      setWipeConfirm('');
+      setWiped(result);
+      invalidateKnowledge();
+    },
+  });
+  const canDelete = (doc: KnowledgeDocument) =>
+    canEdit && !isTraining(doc) && (isAdmin || (doc.source_type !== 'SEEDED' && doc.uploaded_by === user?.username));
 
   const filteredDocs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -118,6 +138,23 @@ export const KnowledgePage: React.FC = () => {
             <Network className="w-4 h-4" />
             Explore graph
           </Link>
+          <Link
+            to="/knowledge/detections"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 hover:bg-emerald-500/20 transition-colors"
+          >
+            <Radar className="w-4 h-4" />
+            Learned detections
+          </Link>
+          {isAdmin && documents.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setWipeOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-red-300 bg-red-500/10 border border-red-500/30 hover:bg-red-500/20 transition-colors"
+            >
+              <Trash2 className="w-4 h-4" />
+              Delete all
+            </button>
+          )}
           {canEdit && (
             <PremiumButton leftIcon={<Plus className="w-4 h-4" />} onClick={() => setUploadOpen(true)}>
               Add knowledge
@@ -127,22 +164,47 @@ export const KnowledgePage: React.FC = () => {
       </div>
 
       {/* Pipeline stats */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+      {wiped && (
+        <div role="status" className="flex items-start justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
+          <span>
+            Knowledge base cleared: {wiped.documents} documents, {formatNumber(wiped.chunks)} chunks with their embeddings,{' '}
+            {formatNumber(wiped.entities)} graph nodes, {formatNumber(wiped.relations)} relationships and{' '}
+            {formatNumber(wiped.patterns)} learned patterns were deleted from the database and the retrieval index.
+          </span>
+          <button type="button" onClick={() => setWiped(null)} className="text-emerald-300 hover:text-white" aria-label="Dismiss">
+            ×
+          </button>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
         {[
           { label: 'Trained documents', value: stats?.documents_by_status?.INDEXED, icon: GraduationCap, tone: 'text-emerald-300' },
           { label: 'Vector chunks', value: stats?.chunks, icon: Boxes, tone: 'text-sky-300' },
           { label: 'Graph nodes', value: stats?.entities, icon: Network, tone: 'text-indigo-300' },
           { label: 'Relationships', value: stats?.relations, icon: Share2, tone: 'text-fuchsia-300' },
-        ].map(({ label, value, icon: Icon, tone }) => (
-          <div key={label} className="p-3 rounded-xl bg-[#12151E] border border-white/[0.06]">
-            <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-neutral-500 font-mono">
-              <Icon className="w-3.5 h-3.5" />
-              {label}
+          { label: 'Learned detections', value: stats?.patterns, icon: Radar, tone: 'text-emerald-300', to: '/knowledge/detections' },
+        ].map(({ label, value, icon: Icon, tone, to }) => {
+          const body = (
+            <>
+              <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-neutral-500 font-mono">
+                <Icon className="w-3.5 h-3.5" />
+                {label}
+              </div>
+              <div className={clsx('text-xl font-semibold font-mono mt-1', tone)}>{formatNumber(value)}</div>
+            </>
+          );
+          return to ? (
+            <Link key={label} to={to} className="p-3 rounded-xl bg-[#12151E] border border-white/[0.06] hover:border-emerald-500/40 transition-colors">
+              {body}
+            </Link>
+          ) : (
+            <div key={label} className="p-3 rounded-xl bg-[#12151E] border border-white/[0.06]">
+              {body}
             </div>
-            <div className={clsx('text-xl font-semibold font-mono mt-1', tone)}>{formatNumber(value)}</div>
-          </div>
-        ))}
-        <div className="p-3 rounded-xl bg-[#12151E] border border-white/[0.06] col-span-2 md:col-span-1">
+          );
+        })}
+        <div className="p-3 rounded-xl bg-[#12151E] border border-white/[0.06]">
           <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-neutral-500 font-mono">
             <Cpu className="w-3.5 h-3.5" />
             Embedding model
@@ -275,7 +337,7 @@ export const KnowledgePage: React.FC = () => {
               <PremiumCardFooter>
                 <span className="text-[10px] font-mono text-neutral-500">
                   {doc.status === 'INDEXED'
-                    ? `${doc.chunk_count} chunks · ${doc.entity_count} nodes · ${doc.relation_count} edges`
+                    ? `${doc.chunk_count} chunks · ${doc.entity_count} nodes · ${doc.pattern_count ?? 0} detections`
                     : doc.status === 'DRAFT'
                       ? 'Not embedded'
                       : STATUS_META[doc.status].label}
@@ -293,8 +355,7 @@ export const KnowledgePage: React.FC = () => {
                       {doc.status === 'FAILED' ? 'Retry' : 'Train'}
                     </PremiumButton>
                   )}
-                  {canEdit && doc.source_type !== 'SEEDED' && !isTraining(doc) &&
-                    (user?.role === 'admin' || doc.uploaded_by === user?.username) && (
+                  {canDelete(doc) && (
                       <button
                         type="button"
                         onClick={() => setToDelete(doc)}
@@ -334,9 +395,39 @@ export const KnowledgePage: React.FC = () => {
         isLoading={remove.isPending}
         isDestructive
         title="Delete knowledge document?"
-        description={`“${toDelete?.title ?? ''}” and its chunks, embeddings and graph contributions will be permanently removed.`}
+        description={`“${toDelete?.title ?? ''}” and its chunks, embeddings, graph contributions and learned detection patterns will be permanently removed.`}
         confirmLabel="Delete document"
       />
+      <ConfirmDialog
+        isOpen={wipeOpen}
+        onClose={() => {
+          setWipeOpen(false);
+          setWipeConfirm('');
+        }}
+        onConfirm={() => wipe.mutate()}
+        isLoading={wipe.isPending}
+        confirmDisabled={wipeConfirm !== 'DELETE ALL'}
+        isDestructive
+        title="Delete the entire knowledge base?"
+        description={`All ${stats?.documents_total ?? documents.length} documents, their chunks and embeddings, every graph node and relationship, and every pattern learned from them will be permanently deleted. Agents fall back to no grounding until new knowledge is trained.`}
+        confirmLabel="Delete everything"
+      >
+        <label className="block text-[11px] text-neutral-400">
+          Type <span className="font-mono text-red-300">DELETE ALL</span> to confirm
+          <input
+            value={wipeConfirm}
+            onChange={(e) => setWipeConfirm(e.target.value)}
+            aria-label="Type DELETE ALL to confirm"
+            autoComplete="off"
+            className="mt-1.5 w-full rounded-lg bg-[#0E1118] border border-white/[0.1] px-2.5 py-1.5 font-mono text-xs text-white focus:outline-none focus:border-red-500"
+          />
+        </label>
+        {wipe.isError && (
+          <p role="alert" className="mt-2 text-[11px] text-red-300">
+            {(wipe.error as Error).message}
+          </p>
+        )}
+      </ConfirmDialog>
     </div>
   );
 };

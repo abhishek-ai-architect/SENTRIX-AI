@@ -5,6 +5,11 @@ import {
   DashboardMetrics,
   Incident,
   GraphAskEvent,
+  WebLogRecord,
+  WebLogScenario,
+  WebLogStats,
+  WebLogStatus,
+  WebLogStreamEvent,
   GraphEntityDetail,
   GraphExplorerData,
   KnowledgeChunk,
@@ -13,6 +18,11 @@ import {
   KnowledgeStats,
   KnowledgeTrainResult,
   KnowledgeUploadResult,
+  KnowledgeWipeResult,
+  LearningSummary,
+  PatternTestResult,
+  ThreatPattern,
+  VerdictResult,
   RetrievalMode,
   RetrieveResult,
   LlmLiveModelsResponse,
@@ -289,6 +299,51 @@ class ApiClient {
     await this.request(`/knowledge/${encodeURIComponent(docId)}`, { method: 'DELETE' });
   }
 
+  /** Administrator: delete every document with its chunks, embeddings, graph and learned patterns. */
+  async deleteAllKnowledge(): Promise<KnowledgeWipeResult> {
+    return this.request<KnowledgeWipeResult>(`/knowledge?confirm=${encodeURIComponent('DELETE ALL')}`, {
+      method: 'DELETE',
+    });
+  }
+
+  // --- Threat-pattern learning ---
+  async getLearnedPatterns(params: { kind?: string; status?: string; document_id?: string; q?: string } = {}): Promise<ThreatPattern[]> {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => v && qs.set(k, v));
+    const query = qs.toString();
+    return this.request<ThreatPattern[]>(`/learning/patterns${query ? `?${query}` : ''}`);
+  }
+
+  async getLearningSummary(): Promise<LearningSummary> {
+    return this.request<LearningSummary>('/learning/summary');
+  }
+
+  async updateLearnedPattern(id: string, status: 'ACTIVE' | 'DISABLED', note?: string): Promise<ThreatPattern> {
+    return this.request<ThreatPattern>(`/learning/patterns/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status, note }),
+    });
+  }
+
+  async testLearnedPatterns(text: string): Promise<PatternTestResult> {
+    return this.request<PatternTestResult>('/learning/test', { method: 'POST', body: JSON.stringify({ text }) });
+  }
+
+  async relearnPatterns(): Promise<{ documents: number; patterns: number }> {
+    return this.request('/learning/relearn', { method: 'POST' });
+  }
+
+  async recordIncidentVerdict(
+    incidentId: string,
+    verdict: 'TRUE_POSITIVE' | 'FALSE_POSITIVE',
+    notes?: string
+  ): Promise<VerdictResult> {
+    return this.request<VerdictResult>(`/incidents/${encodeURIComponent(incidentId)}/verdict`, {
+      method: 'POST',
+      body: JSON.stringify({ verdict, notes }),
+    });
+  }
+
   async retrieveKnowledge(query: string, mode: RetrievalMode = 'mix', topK = 5): Promise<RetrieveResult> {
     return this.request<RetrieveResult>('/knowledge/retrieve', {
       method: 'POST',
@@ -328,16 +383,28 @@ class ApiClient {
     onEvent: (event: GraphAskEvent) => void,
     signal?: AbortSignal,
   ): Promise<void> {
+    return this.streamNdjson<GraphAskEvent>(
+      '/knowledge/graph/ask',
+      { method: 'POST', body: JSON.stringify({ query, mode }) },
+      onEvent,
+      signal,
+    );
+  }
+
+  /**
+   * Read an NDJSON streaming endpoint, handing each parsed line to `onEvent` as it arrives.
+   * Retries once after a token refresh on 401. Resolves when the server closes the stream.
+   */
+  private async streamNdjson<T>(
+    endpoint: string,
+    init: RequestInit,
+    onEvent: (event: T) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
     const send = () => {
       const headers = new Headers({ 'Content-Type': 'application/json', Accept: 'application/x-ndjson' });
       if (this.accessToken) headers.set('Authorization', `Bearer ${this.accessToken}`);
-      return fetch(`${this.baseUrl}/knowledge/graph/ask`, {
-        method: 'POST',
-        headers,
-        credentials: 'include',
-        body: JSON.stringify({ query, mode }),
-        signal,
-      });
+      return fetch(`${this.baseUrl}${endpoint}`, { ...init, headers, credentials: 'include', signal });
     };
     let response = await send();
     if (response.status === 401) {
@@ -348,7 +415,7 @@ class ApiClient {
       response = await send();
     }
     if (!response.ok || !response.body) {
-      let detail = response.statusText || 'Graph query failed';
+      let detail = response.statusText || 'Request failed';
       try {
         const data = await response.json();
         detail = data?.error?.message || (typeof data?.detail === 'string' ? data.detail : detail);
@@ -365,9 +432,9 @@ class ApiClient {
       const trimmed = line.trim();
       if (!trimmed) return;
       try {
-        onEvent(JSON.parse(trimmed) as GraphAskEvent);
+        onEvent(JSON.parse(trimmed) as T);
       } catch {
-        /* ignore a malformed line rather than abort the whole trace */
+        /* ignore a malformed line rather than abort the whole stream */
       }
     };
     for (;;) {
@@ -382,6 +449,40 @@ class ApiClient {
       }
     }
     flush(buffer + decoder.decode());
+  }
+
+  /* ---------- Live web logs ---------- */
+
+  streamWebLogs(onEvent: (event: WebLogStreamEvent) => void, signal?: AbortSignal, backlog = 400): Promise<void> {
+    return this.streamNdjson<WebLogStreamEvent>(`/weblogs/stream?backlog=${backlog}`, { method: 'GET' }, onEvent, signal);
+  }
+
+  getWebLogStatus(): Promise<WebLogStatus> {
+    return this.request<WebLogStatus>('/weblogs/status');
+  }
+
+  getWebLogScenarios(): Promise<WebLogScenario[]> {
+    return this.request<WebLogScenario[]>('/weblogs/scenarios');
+  }
+
+  getWebLogStats(): Promise<WebLogStats> {
+    return this.request<WebLogStats>('/weblogs/stats');
+  }
+
+  controlWebLogs(body: { running?: boolean; rate_per_second?: number; scenarios?: Record<string, number> }): Promise<WebLogStatus> {
+    return this.request<WebLogStatus>('/weblogs/control', { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  burstWebLogs(scenario: string, count = 20): Promise<{ scenario: string; records: number; escalated: number }> {
+    return this.request('/weblogs/burst', { method: 'POST', body: JSON.stringify({ scenario, count }) });
+  }
+
+  clearWebLogs(): Promise<void> {
+    return this.request<void>('/weblogs', { method: 'DELETE' });
+  }
+
+  getRecentWebLogs(limit = 300): Promise<WebLogRecord[]> {
+    return this.request<WebLogRecord[]>(`/weblogs/recent?limit=${limit}`);
   }
 
   async searchKnowledge(query: string, topK: number = 4) {

@@ -66,7 +66,8 @@ describe('knowledgeUi helpers', () => {
     expect(titleFromFilename('apt_29-report_2026.pdf')).toBe('apt 29 report 2026');
     expect(stageIndex('QUEUED')).toBe(-1);
     expect(stageIndex('EMBEDDING')).toBe(1);
-    expect(stageIndex('INDEXED')).toBe(5);
+    expect(stageIndex('INDEXED')).toBe(6);
+    expect(stageIndex('LEARNING')).toBe(3);
   });
 });
 

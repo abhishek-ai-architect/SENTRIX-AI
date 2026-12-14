@@ -580,3 +580,47 @@ async def test_graph_ask_streams_thinking_progress(monkeypatch):
     assert types.index("answer_thinking") < types.index("answer_delta")
     done = next(e for e in events if e["type"] == "answer_done")
     assert done["fallback"] is False
+
+
+@pytest.mark.asyncio
+async def test_graph_ask_retries_transient_failure_then_explains_fallback(monkeypatch):
+    import app.knowledge.graph_ask as graph_ask
+    import app.llm.runtime as runtime_mod
+    from app.llm.runtime import LLMCallError
+
+    monkeypatch.setattr(graph_ask, "RETRY_DELAY_SECONDS", 0)
+    calls = {"n": 0}
+
+    async def flaky(runtime, messages, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise LLMCallError("429", "RATE_LIMITED")
+        yield "Recovered answer [1]."
+
+    events = await _collect("LockBit containment", monkeypatch, runtime=_Runtime(), stream=flaky)
+    assert [e["type"] for e in events].count("answer_retry") == 1
+    done = next(e for e in events if e["type"] == "answer_done")
+    assert done["fallback"] is False and done["fallback_reason"] is None
+
+    async def timeout(runtime, messages, **kwargs):
+        raise LLMCallError("slow", "TIMEOUT")
+        yield ""  # pragma: no cover
+
+    events = await _collect("LockBit containment", monkeypatch, runtime=_Runtime(), stream=timeout)
+    done = next(e for e in events if e["type"] == "answer_done")
+    assert done["fallback"] is True and "did not respond in time" in done["fallback_reason"]
+    text = "".join(e["text"] for e in events if e["type"] == "answer_delta")
+    assert "openrouter/test/model did not respond in time" in text and "no LLM configured" not in text
+    assert "answer_retry" not in [e["type"] for e in events]  # timeouts are not retried
+
+    # The breaker is now open: the next question says why instead of calling the model again.
+    async def must_not_run(runtime, messages, **kwargs):
+        raise AssertionError("breaker should skip the call")
+        yield ""  # pragma: no cover
+
+    from app.knowledge import graph_ask as ga
+    monkeypatch.setattr(runtime_mod, "stream_complete", must_not_run)
+    events = [e async for e in ga.ask_stream("LockBit containment", "mix", index=_build_index())]
+    done = next(e for e in events if e["type"] == "answer_done")
+    assert "skipped for another" in done["fallback_reason"]
+    runtime_mod.reset_circuit_breaker()

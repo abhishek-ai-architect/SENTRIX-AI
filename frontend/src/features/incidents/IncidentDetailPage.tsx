@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import React, { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertOctagon,
@@ -9,7 +9,10 @@ import {
   Clock,
   FileText,
   Flame,
+  Radar,
   Radio,
+  ThumbsDown,
+  ThumbsUp,
   RefreshCw,
   Shield,
   ShieldAlert,
@@ -30,6 +33,7 @@ import { SkeletonLoader } from '@/components/ui/SkeletonLoader';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { api } from '@/services/api/apiClient';
 import { useNotificationStore } from '@/stores/notificationStore';
+import type { LearnedDetection, VerdictResult } from '@/types';
 
 export const IncidentDetailPage: React.FC = () => {
   const { incidentId } = useParams<{ incidentId: string }>();
@@ -55,6 +59,35 @@ export const IncidentDetailPage: React.FC = () => {
     queryKey: ['incidentEvents', incidentId],
     queryFn: () => api.getIncidentEvents(incidentId!),
     enabled: !!incidentId,
+  });
+
+  const queryClient = useQueryClient();
+  const [verdictResult, setVerdictResult] = useState<VerdictResult | null>(null);
+  // Learned patterns that raised this incident (carried on each escalated event's payload).
+  const learned = useMemo(() => {
+    const byId = new Map<string, LearnedDetection & { events: number }>();
+    (correlatedEvents ?? []).forEach((ev) => {
+      const dets = ((ev.payload_json ?? {}) as { learned_detections?: LearnedDetection[] }).learned_detections ?? [];
+      dets.forEach((d) => {
+        const row = byId.get(d.pattern_id);
+        byId.set(d.pattern_id, row ? { ...row, events: row.events + 1 } : { ...d, events: 1 });
+      });
+    });
+    return [...byId.values()].sort((a, b) => b.events - a.events);
+  }, [correlatedEvents]);
+  const verdict = useMutation({
+    mutationFn: (v: 'TRUE_POSITIVE' | 'FALSE_POSITIVE') => api.recordIncidentVerdict(incidentId!, v),
+    onSuccess: (result) => {
+      setVerdictResult(result);
+      queryClient.setQueryData(['incident', incidentId], result.incident);
+      queryClient.invalidateQueries({ queryKey: ['learnedPatterns'] });
+      addToast({
+        type: 'success',
+        title: result.incident.analyst_verdict === 'TRUE_POSITIVE' ? 'Confirmed as a real threat' : 'Marked as a false positive',
+        message: `${result.pattern_updates.length} learned pattern(s) updated from your verdict.`,
+      });
+    },
+    onError: (e: Error) => addToast({ type: 'error', title: 'Verdict not saved', message: e.message }),
   });
 
   const handleApprovePlan = async (approved: boolean) => {
@@ -317,6 +350,75 @@ export const IncidentDetailPage: React.FC = () => {
 
         {/* Right Column: Correlated Events Feed */}
         <div className="space-y-6">
+          <PremiumCard>
+            <PremiumCardHeader>
+              <div className="flex items-center gap-2">
+                <Radar className="w-4 h-4 text-emerald-400" />
+                <h3 className="text-xs font-semibold tracking-wider uppercase text-neutral-200">
+                  Learned detections &amp; verdict
+                </h3>
+              </div>
+            </PremiumCardHeader>
+            <PremiumCardBody className="space-y-3">
+              {learned.length ? (
+                <ul className="space-y-2" aria-label="Learned detections that raised this incident">
+                  {learned.slice(0, 6).map((d) => {
+                    const update = verdictResult?.pattern_updates.find((u) => u.pattern_id === d.pattern_id);
+                    return (
+                      <li key={d.pattern_id} className="text-xs">
+                        <div className="text-neutral-100">{d.name}</div>
+                        <div className="font-mono text-[10px] text-neutral-500">
+                          {d.kind} · {d.mitre_technique ?? 'n/a'} · {d.events} event{d.events === 1 ? '' : 's'} · confidence{' '}
+                          {update ? (
+                            <span className="text-white">
+                              {Math.round(update.before * 100)}% → {Math.round(update.after * 100)}%
+                            </span>
+                          ) : (
+                            `${Math.round(d.confidence * 100)}%`
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="text-[11px] text-neutral-500">
+                  Raised by a built-in correlation rule; no learned pattern is attached to these events.
+                </p>
+              )}
+              <div className="pt-2 border-t border-white/[0.06]">
+                <p className="text-[11px] text-neutral-400 mb-2">
+                  {incident.analyst_verdict === 'TRUE_POSITIVE'
+                    ? 'You confirmed this as a real threat.'
+                    : incident.analyst_verdict === 'FALSE_POSITIVE'
+                      ? 'You marked this as a false positive (incident closed).'
+                      : 'Your verdict teaches the patterns above: confirmations raise their confidence, false positives lower it.'}
+                </p>
+                <div className="flex gap-2">
+                  <PremiumButton
+                    size="sm"
+                    variant={incident.analyst_verdict === 'TRUE_POSITIVE' ? 'primary' : 'outline'}
+                    leftIcon={<ThumbsUp className="w-3.5 h-3.5" />}
+                    isLoading={verdict.isPending && verdict.variables === 'TRUE_POSITIVE'}
+                    disabled={verdict.isPending || incident.analyst_verdict === 'TRUE_POSITIVE'}
+                    onClick={() => verdict.mutate('TRUE_POSITIVE')}
+                  >
+                    Real threat
+                  </PremiumButton>
+                  <PremiumButton
+                    size="sm"
+                    variant={incident.analyst_verdict === 'FALSE_POSITIVE' ? 'danger' : 'outline'}
+                    leftIcon={<ThumbsDown className="w-3.5 h-3.5" />}
+                    isLoading={verdict.isPending && verdict.variables === 'FALSE_POSITIVE'}
+                    disabled={verdict.isPending || incident.analyst_verdict === 'FALSE_POSITIVE'}
+                    onClick={() => verdict.mutate('FALSE_POSITIVE')}
+                  >
+                    False positive
+                  </PremiumButton>
+                </div>
+              </div>
+            </PremiumCardBody>
+          </PremiumCard>
           <PremiumCard>
             <PremiumCardHeader>
               <div className="flex items-center gap-2">

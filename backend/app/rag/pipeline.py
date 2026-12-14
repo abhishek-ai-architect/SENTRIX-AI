@@ -337,7 +337,19 @@ async def train_document(
         extractions, method = await extract_chunks(
             [c.content for c in chunks], title, runtime=runtime,
             concurrency=settings.RAG_EXTRACTION_CONCURRENCY, progress_cb=on_extract)
-        await report("GRAPH", 82)
+
+        # 3b. Threat-pattern learning: turn the document into validated detection logic -----
+        await report("LEARNING", 81)
+        learn_runtime = runtime
+        if learn_runtime is None and not force_heuristic and settings.RAG_LLM_EXTRACTION:
+            from app.llm.runtime import resolve_runtime_config
+
+            resolved = await resolve_runtime_config()
+            learn_runtime = None if resolved.is_offline else resolved
+        from app.learning.store import draft_patterns, replace_document_patterns
+
+        pattern_drafts, learning_report = await draft_patterns(title, content, learn_runtime)
+        await report("GRAPH", 84)
 
         # 4. Persist chunks + merge graph (single transaction, advisory lock) ---------
         async with session_factory() as session:
@@ -353,6 +365,7 @@ async def train_document(
             await session.flush()
             n_entities, n_relations = await _merge_document_graph(
                 session, document_id, chunk_ids, extractions)
+            n_patterns = await replace_document_patterns(session, document_id, pattern_drafts)
             doc = await session.get(KnowledgeDocument, document_id)
             if doc is None:
                 raise PipelineError("Document was deleted during training")
@@ -360,6 +373,7 @@ async def train_document(
             doc.token_count = total_tokens
             doc.entity_count = n_entities
             doc.relation_count = n_relations
+            doc.pattern_count = n_patterns
             doc.embedding_model = model.model_name
             doc.extraction_method = method
             doc.training_stage = "INDEXING"
@@ -379,10 +393,11 @@ async def train_document(
             await session.commit()
 
         elapsed = round(time.perf_counter() - started, 2)
-        logger.info("Trained document %s: %d chunks, %d entities, %d relations via %s in %.2fs",
-                    document_id, len(chunks), n_entities, n_relations, method, elapsed)
+        logger.info("Trained document %s: %d chunks, %d entities, %d relations, %d patterns via %s in %.2fs",
+                    document_id, len(chunks), n_entities, n_relations, n_patterns, method, elapsed)
         return {"document_id": document_id, "status": DOC_STATUS_INDEXED, "chunks": len(chunks),
-                "entities": n_entities, "relations": n_relations, "extraction_method": method,
+                "entities": n_entities, "relations": n_relations, "patterns": n_patterns,
+                "learning": learning_report, "extraction_method": method,
                 "embedding_model": model.model_name, "seconds": elapsed}
     except Exception as exc:
         message = str(exc) if isinstance(exc, PipelineError) else f"{exc.__class__.__name__}: {exc}"
@@ -399,6 +414,34 @@ async def train_document(
         except Exception:  # pragma: no cover - DB unavailable
             logger.exception("Could not record training failure for %s", document_id)
         return {"document_id": document_id, "status": DOC_STATUS_FAILED, "error": message}
+
+
+async def delete_all_documents(session_factory: async_sessionmaker) -> Dict[str, int]:
+    """Wipe the knowledge base: documents, chunks + embeddings, graph and learned patterns.
+
+    Learned patterns and chunks go through ON DELETE CASCADE; entities and relations are not
+    linked by foreign key, so they are deleted explicitly. The empty index is then published.
+    """
+    from sqlalchemy import func
+
+    from app.models.threat_pattern import ThreatPattern
+
+    async with session_factory() as session:
+        await _acquire_graph_lock(session)
+        counts = {}
+        for key, model in (("documents", KnowledgeDocument), ("chunks", KnowledgeChunk),
+                           ("entities", KnowledgeEntity), ("relations", KnowledgeRelation),
+                           ("patterns", ThreatPattern)):
+            counts[key] = (await session.execute(select(func.count()).select_from(model))).scalar_one()
+        await session.execute(delete(KnowledgeRelation))
+        await session.execute(delete(KnowledgeEntity))
+        await session.execute(delete(ThreatPattern).where(ThreatPattern.document_id.is_not(None)))
+        await session.execute(delete(KnowledgeChunk))
+        await session.execute(delete(KnowledgeDocument))
+        await session.commit()
+    async with session_factory() as session:
+        await rebuild_from_db(session)
+    return counts
 
 
 async def delete_document(document_id: str, session_factory: async_sessionmaker) -> None:

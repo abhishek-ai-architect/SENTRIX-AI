@@ -57,6 +57,7 @@ class KnowledgeDocument(Base, TimestampMixin):
     source_reference: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     chunk_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    pattern_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     faiss_index_version: Mapped[str] = mapped_column(String(64), default="v1", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 

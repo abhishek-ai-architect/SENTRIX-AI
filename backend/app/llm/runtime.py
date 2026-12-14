@@ -79,6 +79,7 @@ def invalidate_runtime_cache() -> None:
 BREAKER_COOLDOWN_SECONDS = 60.0
 _BREAKER_TRIP_KINDS = {"CONNECTION", "AUTHENTICATION", "TIMEOUT", "MODEL_NOT_FOUND"}
 _breaker: Dict[str, float] = {}
+_breaker_kind: Dict[str, str] = {}
 
 
 def breaker_open(runtime: "LLMRuntimeConfig") -> bool:
@@ -91,13 +92,22 @@ def breaker_open(runtime: "LLMRuntimeConfig") -> bool:
     return True
 
 
+def breaker_status(runtime: "LLMRuntimeConfig") -> Optional[Tuple[str, float]]:
+    """(failure kind, seconds until the provider is tried again) while the breaker is open."""
+    if not breaker_open(runtime):
+        return None
+    return _breaker_kind.get(runtime.label, "PROVIDER_ERROR"), round(_breaker[runtime.label] - time.monotonic(), 1)
+
+
 def record_failure(runtime: "LLMRuntimeConfig", kind: str) -> None:
     if kind in _BREAKER_TRIP_KINDS:
         _breaker[runtime.label] = time.monotonic() + BREAKER_COOLDOWN_SECONDS
+        _breaker_kind[runtime.label] = kind
 
 
 def reset_circuit_breaker() -> None:
     _breaker.clear()
+    _breaker_kind.clear()
 
 
 def _runtime_from_env() -> LLMRuntimeConfig:

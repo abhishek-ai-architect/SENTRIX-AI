@@ -2,6 +2,7 @@ import json
 from app.ai.llm_client import LLMClient
 from app.ai.vector_store import FAISSVectorStore
 from app.ai.workflows.state import InvestigationState
+from app.ai.workflows.triage_agent import learned_block
 
 
 async def investigation_agent_node(state: InvestigationState) -> InvestigationState:
@@ -34,8 +35,10 @@ async def investigation_agent_node(state: InvestigationState) -> InvestigationSt
         f"Incident: {state.get('incident_title')}\n"
         f"Triage Summary: {triage.get('triage_summary')}\n\n"
         f"Retrieved Defensive Knowledge & MITRE Reference:\n{rag_text}\n\n"
-        + (f"Knowledge Graph Context:\n{graph_context}\n\n" if graph_context else "") +
-        "Generate investigative hypotheses and evidence synthesis."
+        + (f"Knowledge Graph Context:\n{graph_context}\n\n" if graph_context else "")
+        + learned_block(state) +
+        "Generate investigative hypotheses and evidence synthesis. Use the learned watchlist to "
+        "list the checks still outstanding as identified_gaps."
     )
 
     response_text = await LLMClient.generate_response(system_prompt, user_prompt)

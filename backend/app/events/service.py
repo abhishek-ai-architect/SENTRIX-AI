@@ -14,11 +14,34 @@ from app.realtime.publisher import RealtimePublisher
 
 class EventService:
     @staticmethod
+    async def _annotate_learned(event_in: SecurityEventCreate):
+        """Run learned signatures and IOCs over the event (unless its producer already did)."""
+        from types import SimpleNamespace
+
+        from app.learning.matcher import matcher
+        from app.learning.normalize import event_fields
+
+        payload = dict(event_in.payload_json or {})
+        if "learned_detections" in payload:
+            return payload
+        try:
+            await matcher.refresh_if_stale()
+            probe = SimpleNamespace(signature_name=event_in.signature_name, payload_json=payload,
+                                    source_ip=event_in.source_ip, destination_ip=event_in.destination_ip)
+            detections = matcher.match(event_fields(probe))
+        except Exception:  # learning must never block ingestion
+            return payload
+        if detections:
+            payload["learned_detections"] = [d.to_dict() for d in detections]
+        return payload
+
+    @staticmethod
     async def ingest_event(
         db: AsyncSession,
         event_in: SecurityEventCreate
     ) -> Tuple[SecurityEvent, Optional[Incident]]:
         """Persist a security event, execute detection rules, and broadcast via WebSockets."""
+        payload = await EventService._annotate_learned(event_in)
         event = SecurityEvent(
             id=str(uuid.uuid4()),
             timestamp=datetime.now(timezone.utc),
@@ -30,7 +53,7 @@ class EventService:
             severity=event_in.severity,
             mitre_technique_id=event_in.mitre_technique_id,
             signature_name=event_in.signature_name,
-            payload_json=event_in.payload_json,
+            payload_json=payload,
             is_simulated=event_in.is_simulated
         )
         db.add(event)

@@ -45,6 +45,7 @@ export const PIPELINE_STAGES: { key: KnowledgeStage; label: string; hint: string
   { key: 'CHUNKING', label: 'Chunk', hint: 'Structure-aware token chunking with sentence overlap' },
   { key: 'EMBEDDING', label: 'Embed', hint: 'Local open-source embedding model (ONNX)' },
   { key: 'EXTRACTING', label: 'Extract', hint: 'Entities & relationships per chunk' },
+  { key: 'LEARNING', label: 'Learn', hint: 'Detection patterns: signatures, IOCs, thresholds, watch items' },
   { key: 'GRAPH', label: 'Graph', hint: 'Merge nodes/edges into the knowledge graph' },
   { key: 'INDEXING', label: 'Index', hint: 'Publish dual-level retrieval index' },
 ];

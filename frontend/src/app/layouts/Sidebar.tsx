@@ -11,12 +11,14 @@ import {
   Flame,
   LayoutDashboard,
   Network,
+  Radar,
   Library,
   Radio,
   Settings,
   Shield,
   Sliders,
   Workflow,
+  ScrollText,
 } from 'lucide-react';
 import { useUiStore } from '@/stores/uiStore';
 
@@ -42,6 +44,7 @@ export const Sidebar: React.FC = () => {
       items: [
         { name: 'SOC Overview', path: '/dashboard', icon: LayoutDashboard },
         { name: 'Attack Simulator', path: '/simulator', icon: Flame, badge: 'Studio' },
+        { name: 'Live Log Console', path: '/logs', icon: ScrollText, badge: 'Live' },
         { name: 'Security Events', path: '/events', icon: Radio },
         { name: 'Incidents', path: '/incidents', icon: AlertOctagon },
       ],
@@ -52,6 +55,7 @@ export const Sidebar: React.FC = () => {
         { name: 'SOC Assistant', path: '/assistant', icon: Bot },
         { name: 'Knowledge Base', path: '/knowledge', icon: Library },
         { name: 'Knowledge Graph', path: '/knowledge/graph', icon: Network },
+        { name: 'Learned Detections', path: '/knowledge/detections', icon: Radar },
         { name: 'Agent Workflows', path: '/agents', icon: Workflow },
       ],
     },

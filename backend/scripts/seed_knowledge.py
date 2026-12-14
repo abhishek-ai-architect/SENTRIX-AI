@@ -10,6 +10,8 @@ from sqlalchemy import func, select
 
 from app.core.database import AsyncSessionLocal
 from app.knowledge.default_docs import DEFAULT_KNOWLEDGE_DOCUMENTS
+from app.learning.store import backfill_patterns
+from app.models.audit import AuditLog
 from app.models.knowledge import DOC_STATUS_DRAFT, DOC_STATUS_INDEXED, KnowledgeChunk, KnowledgeDocument
 from app.rag.embeddings import EmbeddingModel
 from app.rag.index import rebuild_from_db
@@ -28,10 +30,18 @@ async def seed_knowledge_base():
     print(f"[SENTRIX AI] Seeding knowledge base (embedding model: {model.model_name}, dim={model.dim})")
     to_train = []
 
+    restore = os.getenv("SEED_RESTORE_DELETED", "").lower() in ("1", "true", "yes")
     async with AsyncSessionLocal() as session:
+        # Defaults an administrator deleted stay deleted (SEED_RESTORE_DELETED=1 brings them back).
+        deleted = set() if restore else set((await session.execute(
+            select(AuditLog.resource_id).where(AuditLog.action == "KNOWLEDGE_DOCUMENT_DELETED")
+        )).scalars().all())
         for doc_data in DEFAULT_KNOWLEDGE_DOCUMENTS:
             content = doc_data["content"]
             doc = await session.get(KnowledgeDocument, doc_data["id"])
+            if not doc and doc_data["id"] in deleted:
+                print(f"  - Skipped deleted default: {doc_data['title']}")
+                continue
             if not doc:
                 doc = KnowledgeDocument(
                     id=doc_data["id"],
@@ -65,6 +75,10 @@ async def seed_knowledge_base():
     for doc_id in to_train:
         result = await train_document(doc_id, AsyncSessionLocal, force_heuristic=True)
         print(f"  * Trained {doc_id}: {result}")
+
+    learned = await backfill_patterns(AsyncSessionLocal)
+    if learned:
+        print(f"  * Learned detection patterns for {len(learned)} previously trained document(s): {learned}")
 
     async with AsyncSessionLocal() as session:
         index = await rebuild_from_db(session)

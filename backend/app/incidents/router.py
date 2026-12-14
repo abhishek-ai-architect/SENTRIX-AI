@@ -8,6 +8,7 @@ from app.events.schemas import SecurityEventResponse
 from app.incidents.schemas import (
     DashboardMetricsResponse,
     IncidentApprovalRequest,
+    IncidentVerdictRequest,
     IncidentResponse,
     IncidentUpdateStatusRequest,
     PaginatedIncidentsResponse
@@ -95,6 +96,19 @@ async def update_incident_status(
         notes=payload.notes
     )
     return IncidentResponse.model_validate(incident)
+
+
+@router.post("/incidents/{incident_id}/verdict")
+async def record_incident_verdict(
+    incident_id: str,
+    payload: IncidentVerdictRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Analyst verdict (true / false positive). Updates the learned patterns that raised the incident."""
+    incident, changes = await IncidentService.record_verdict(
+        db, incident_id, payload.verdict, current_user, payload.notes)
+    return {"incident": IncidentResponse.model_validate(incident), "pattern_updates": changes}
 
 
 @router.post("/incidents/{incident_id}/approve-response", response_model=IncidentResponse)

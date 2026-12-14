@@ -445,6 +445,7 @@ SENTRIX-AI/
 | `/forgot-password` | `AuthLayout` | `ForgotPasswordPage` | Account recovery request |
 | `/dashboard` | `AppShell` | `DashboardPage` | Real-time SOC overview & telemetry |
 | `/simulator` | `AppShell` | `SimulatorPage` | Attack simulation scenario studio |
+| `/logs` | `AppShell` | `LiveLogsPage` | Live log console: synthetic web access logs streamed in real time, colour-coded by level and status class, with filters, KPIs, a per-second status chart, top clients/paths, record detail, and the traffic-pattern controls |
 | `/events` | `AppShell` | `EventsPage` | Filterable security event stream |
 | `/events/:eventId` | `AppShell` | `EventDetailPage` | Raw event payload & rule match details |
 | `/incidents` | `AppShell` | `IncidentsPage` | Incident registry & status management |
@@ -454,6 +455,7 @@ SENTRIX-AI/
 | `/assistant/:sessionId` | `AppShell` | `AssistantPage` | Specific chat session |
 | `/knowledge` | `AppShell` | `KnowledgePage` | Knowledge upload (PDF/DOCX/TXT/MD/paste) with live progress, train-or-draft decision, training status, pipeline stats, retrieval playground |
 | `/knowledge/graph?doc=&focus=&depth=` | `AppShell` | `KnowledgeGraphPage` | Interactive knowledge-graph explorer (2D canvas / 3D WebGL): force, clustered and circular layouts with a physics panel, entity-type legend filters, search, 1-2 hop neighbourhood focus, "Show all nodes" / Esc reset, entity & relationship inspector with source evidence, **Ask the graph** with a live agent trace, accessible table view, PNG export, full screen |
+| `/knowledge/detections` | `AppShell` | `LearnedDetectionsPage` | Detection logic learned from trained knowledge: lifecycle, KPIs, test-a-log-line, ATT&CK coverage, pattern table with confidence, hits, source document and enable/disable |
 | `/knowledge/:documentId` | `AppShell` | `KnowledgeDetailPage` | Pipeline stage stepper, metadata, extracted text, chunks, knowledge graph (entities & relationships), train/retrain |
 | `/agents` | `AppShell` | `AgentsPage` | LangGraph agent run inspector |
 | `/agents/:runId` | `AppShell` | `AgentRunDetailPage` | Agent execution steps, inputs/outputs |
@@ -674,12 +676,13 @@ Retrieval (agents, assistant, POST /knowledge/retrieve)
 | `GET /knowledge/{id}` / `/chunks` / `/graph` | authenticated | Full text + status / chunks / entities & relationships |
 | `POST /knowledge/retrieve` | authenticated | Chunks + entities + relationships for a query and mode |
 | `POST /knowledge/query` | authenticated | Backward-compatible chunk-only search |
-| `DELETE /knowledge/{id}` | admin or uploader | Remove document, chunks, embeddings and graph contribution (204) |
+| `DELETE /knowledge/{id}` | admin, or the uploader for uploaded documents | Remove document, chunks, embeddings, graph contribution and learned patterns (204) |
+| `DELETE /knowledge?confirm=DELETE ALL` | admin | Wipe the knowledge base: every document, chunk + embedding, graph entity/relation and learned pattern; republishes an empty index; returns the deleted counts |
 | `GET /knowledge/graph/explore?document_id=&types=&q=&limit=&focus=&depth=` | authenticated | Explorer subgraph served from the in-memory index: optional document and entity-type (CSV) filters, name/description search plus 1-hop context (`matched` flags hits), or the 1-2 hop neighbourhood of `focus`; nodes ranked by degree and capped at `limit` (10-600) with `truncated`, `total_nodes`/`total_edges` and pre-filter `type_counts`; 404 for an unknown focus |
 | `GET /knowledge/graph/entity/{entity_id}` | authenticated | Entity detail: description, neighbours with relation keywords and weight, up to 6 source-chunk excerpts, source documents; 404 if unknown |
 | `POST /knowledge/graph/ask` `{query, mode}` | authenticated | Streams NDJSON (`application/x-ndjson`, `X-Accel-Buffering: no`): the real retrieval trace (`start`, `keywords`, `entities`, `relations`, `subgraph`, `chunks`), then a grounded answer (`answer_start`, `answer_thinking`*, `answer_delta`*, `answer_done` with citations, `done`); `error` on failure. Query 2-500 chars; mode `naive`/`local`/`global`/`hybrid`/`mix` |
 
-Uploads, training requests and deletions are written to `audit_logs` (`KNOWLEDGE_DOCUMENT_UPLOADED`, `KNOWLEDGE_TRAINING_REQUESTED`, `KNOWLEDGE_DOCUMENT_DELETED`).
+Uploads, training requests and deletions are written to `audit_logs` (`KNOWLEDGE_DOCUMENT_UPLOADED`, `KNOWLEDGE_TRAINING_REQUESTED`, `KNOWLEDGE_DOCUMENT_DELETED`, `KNOWLEDGE_BASE_WIPED`). A `KNOWLEDGE_DOCUMENT_DELETED` row is also a tombstone: `scripts/seed_knowledge.py` (run by `bootstrap_admin` on every start) does not re-create a default document an administrator deleted, unless `SEED_RESTORE_DELETED=1`.
 
 ### 10.3 Knowledge Graph Explorer (`/knowledge/graph`)
 
@@ -723,6 +726,57 @@ The explorer reads only the published retrieval index (`app/knowledge/graph_expl
 - **Model.** The answer uses the active LLM provider (`stream_complete` in `app/llm/runtime.py`).
   - Reasoning is never shown as answer text. Reasoning models report `answer_thinking` progress, and OpenRouter calls request `reasoning.effort=low` so the 2500-token budget is not spent on thinking.
   - If the budget still runs out, or the provider fails or is offline, the circuit breaker is respected and the deterministic offline engine answers from the same retrieved context, with citations.
+
+### 10.4 Live Log Console & Simulated Web Traffic (`/logs`)
+
+`app/weblogs/` produces **synthetic** HTTP access logs for a fictional application (`shop.sentrix.lab`). No network traffic is sent anywhere. Addresses come from RFC 5737 documentation ranges and private ranges.
+
+- **Generator** (`generator.py`, seedable): a baseline mix of browsing, static assets, cart, search, login, checkout and health probes (mostly 2xx/3xx). Seven overlay patterns, each with an intensity from 0 to 1:
+  - credential stuffing (401, then 429, then an occasional login that succeeds after a failure streak, CRITICAL);
+  - vulnerability scanner (sensitive-path probes, 404/403);
+  - SQL-injection, cross-site-scripting and path-traversal signatures (WAF 403/400, or a 500);
+  - an aggressive scraping bot (throttled to 429);
+  - an upstream outage (502/503/504 with high latency).
+- **Levels.** INFO, WARN (401/403/429, probes), ERROR (5xx), CRITICAL (injection signatures, success after a failure streak). Suspicious records carry a `threat` (pattern, category, signature, MITRE, severity).
+- **Hub** (`hub.py`):
+  - A background task ticks every 250 ms at `rate_per_second` plus the pattern rates (capped at 60 req/s), keeps a 3,000-record ring buffer and fans batches out to subscribers.
+  - It computes rolling 60 s stats: req/s, status classes, levels, threats, p95 latency, top clients and paths, and a per-second series by status class.
+  - **Detection is learned, not labelled.** Every record runs through the learned-pattern matcher (section 10.5); matches are attached as `detections`. The simulator's own `threat` label is used only as ground truth for the coverage score (`stats.detection`: attackers caught, request recall, precision, false alarms, requests-to-detect per pattern).
+  - **Escalation.** When learned patterns fire, at most one security event per (event type, client) every 10 s goes through the normal `EventService.ingest_event` path (signature `Learned detection: …`, `payload_json.learned_detections`), so correlation, incidents and realtime fan-out apply. The record gets an `event_id` linking to it. With no learned patterns, nothing is flagged.
+  - Two web detection rules make sure web telemetry is not labelled as SSH or network activity: `RULE-007` Web Login Credential Stuffing (T1110.004) for HTTP(S) `AUTH_FAILURE`, and `RULE-008` Web Application Vulnerability Scanning (T1595.003) for HTTP(S) `RECON`.
+- **API** (`/api/v1/weblogs`, authenticated):
+  - `GET /stream`: NDJSON, a snapshot of recent records, then batches, with a `ping` (and status) after 10 s idle; `X-Accel-Buffering: no`.
+  - `GET /status`, `GET /scenarios`, `GET /stats`, `GET /recent`.
+  - `POST /control` (`running`, `rate_per_second`, per-pattern intensity), `POST /burst` (inject N records of one pattern), `DELETE` (clear the buffer).
+- **UI** (`frontend/src/features/weblogs/`):
+  - The stream hook reconnects with backoff, keeps 3,000 records and re-renders at most every 200 ms.
+  - The console renders the latest 600 matching rows and follows the tail until the analyst scrolls up ("Jump to latest"). **Pause view** freezes the list while counting new lines.
+  - Filters: level, status class, threats only, and free-text search (path, query, IP, status, method, UA, message, signature).
+  - Colour uses the reference status palette, always paired with a label or icon: 2xx good, 3xx neutral, 4xx warning, 5xx critical. WARN, ERROR and CRITICAL rows get a tinted background and a left accent.
+  - The detail panel shows the threat classification, a link to the escalated event, every field, and a copyable Apache combined-format line.
+
+### 10.5 Threat-Pattern Learning (`app/learning/`, `/knowledge/detections`)
+
+Training does not only make knowledge retrievable: it turns it into **detection logic**, the way a detection engineer turns a threat report into rules.
+
+| Kind | Meaning | Example |
+|---|---|---|
+| `SIGNATURE` | Regex over a log field (`path`, `query`, `user_agent`, `message`, `status`, `request` = "401 post /api/auth/login", `any`) | `\bunion\s+select\b` on `query` |
+| `IOC` | Literal indicator (IP, domain, hash, URL) from an IOC context; defanged values accepted, private IPs and citation URLs ignored | `45.155.205.12` |
+| `THRESHOLD` | N selected requests from one source in a window; while a source is over it, all its requests are flagged | 5 × `401/429` on a login endpoint in 60 s |
+| `WATCH` | Investigation guidance, not matched; fed to the agents as a watchlist | "Look for a successful login after a failure streak" |
+
+- **Extraction** (`extractor.py`), stage `LEARNING` of the training pipeline:
+  - a playbook of 8 techniques (SQLi, XSS, path traversal, credential stuffing, scanning, scraping, C2, exfiltration) activates vetted detections when a document discusses that technique;
+  - document-specific evidence: quoted literals (URL-decoded), Windows event IDs, IOCs, numeric thresholds ("10 rejected requests within 1 minute"), and bullet items under *Detection / Indicators / Monitor / Hunt* headings;
+  - an optional LLM pass (`llm.py`, active provider, strict JSON) adds detections the playbook does not know.
+- **Validation** (`validation.py`): compile, length ≤ 300, no nested quantifiers, no empty-string match, and a replay over 600 known-good requests (reject at > 0.5 % matches). Rejections are reported per training run.
+- **Store** (`threat_patterns`, migration `0004`): linked to the document with `ON DELETE CASCADE`; re-training keeps each pattern's track record (hits, verdicts, status). `knowledge_documents.pattern_count` holds the count.
+- **Matching** (`matcher.py`): fields are URL-decoded twice and lower-cased first. Each process polls a cheap `count + max(updated_at)` version every 5 s and recompiles on change; identical patterns from several documents match once. Hit counts are flushed in batches. Matching runs on every web-log record and on every ingested event without `learned_detections`.
+- **Feedback** (`POST /incidents/{id}/verdict` `{verdict: TRUE_POSITIVE|FALSE_POSITIVE}`): updates every learned pattern that fired on the incident's events. Confidence = (tp + 4·prior) / (tp + fp + 4). A changed verdict is reversed first, so each incident counts once. FALSE_POSITIVE closes the incident; a pattern with ≥ 5 false positives and confidence < 0.3 is auto-suppressed (`NOISY`). The verdict is stored on `incidents.analyst_verdict` and audited (`INCIDENT_VERDICT`).
+- **Agents**: the investigation state carries `learned_detections` (patterns that fired, with confidence) and `watchlist` (WATCH items for the incident's technique, falling back to its tactic). The Triage and Investigation prompts include both; the investigation turns outstanding watch items into `identified_gaps`.
+- **API** (`/api/v1/learning`): `GET /patterns?kind=&status=&document_id=&q=`, `GET /summary`, `PATCH /patterns/{id}` (analyst/admin: ACTIVE ↔ DISABLED), `POST /test` (run all active patterns on a log line, no hit counting), `POST /relearn` (admin: heuristic re-learning of every indexed document, track records kept). `bootstrap_admin` backfills patterns for documents trained before this feature.
+- **UI**: `/knowledge/detections`; the *Learned detections* KPI and link on `/knowledge`; the coverage strip, "Detected only" filter, "○ undetected" markers and *SENTRIX detection* / *Simulator ground truth* panels on `/logs`; the *Learned detections & verdict* card on incident pages.
 
 ---
 

@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from app.knowledge import graph_ask, graph_explorer
 from app.knowledge.schemas import (
+    KnowledgeWipeResponse,
     GraphEntityDetail,
     GraphExplorerResponse,
     KnowledgeChunkResponse,
@@ -225,6 +226,21 @@ async def train_knowledge_document(
     """Queue chunking, embedding and knowledge-graph extraction for a document."""
     dispatched = await KnowledgeService.request_training(db, current_user, doc_id)
     return KnowledgeTrainResponse(document_id=doc_id, status="QUEUED", dispatched_to=dispatched)
+
+
+@router.delete("/knowledge", response_model=KnowledgeWipeResponse)
+async def delete_all_knowledge(
+    confirm: str = Query(..., description="Must be DELETE ALL"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Administrator only: delete every document, chunk, embedding, graph node/edge and learned pattern."""
+    if current_user.role != "admin":
+        raise ForbiddenException("Only an administrator can delete the whole knowledge base")
+    if confirm != "DELETE ALL":
+        raise ValidationException("Pass confirm=DELETE ALL to wipe the knowledge base")
+    counts = await KnowledgeService.delete_all(db, current_user)
+    return KnowledgeWipeResponse(**counts)
 
 
 @router.delete("/knowledge/{doc_id}", status_code=status.HTTP_204_NO_CONTENT)

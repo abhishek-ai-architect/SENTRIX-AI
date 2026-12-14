@@ -17,6 +17,24 @@ from app.models.incident import Incident
 from app.realtime.publisher import RealtimePublisher
 
 
+async def _learned_context(incident, events) -> dict:
+    """Learned patterns that fired on the incident's events, and the watchlist for its technique."""
+    from app.learning.matcher import matcher
+
+    fired = {}
+    for e in events:
+        for det in (e.payload_json or {}).get("learned_detections") or []:
+            if isinstance(det, dict) and det.get("pattern_id"):
+                row = fired.setdefault(det["pattern_id"], {**det, "events": 0})
+                row["events"] += 1
+    try:
+        await matcher.refresh_if_stale()
+        watch = matcher.watchlist(incident.mitre_technique, incident.attack_category)
+    except Exception:
+        watch = []
+    return {"learned_detections": list(fired.values())[:12], "watchlist": watch}
+
+
 class AgentService:
     @staticmethod
     async def run_incident_investigation(
@@ -57,6 +75,7 @@ class AgentService:
                 for e in events
             ],
             "rag_context": [],
+            **(await _learned_context(incident, events)),
             "current_step": "STARTED",
             "model_used": model
         }

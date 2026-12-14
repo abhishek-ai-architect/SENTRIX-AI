@@ -17,6 +17,8 @@ from app.knowledge.router import router as knowledge_router
 from app.llm.router import router as llm_router
 from app.realtime.router import router as realtime_router
 from app.reports.router import router as reports_router
+from app.weblogs.router import router as weblogs_router
+from app.learning.router import router as learning_router
 
 logger = logging.getLogger("sentrix.main")
 
@@ -48,6 +50,8 @@ async def lifespan(app: FastAPI):
 
     yield
 
+    from app.weblogs.hub import hub as weblog_hub
+    await weblog_hub.shutdown()
     logger.info(f"Shutting down {settings.APP_NAME}")
 
 
@@ -132,6 +136,8 @@ app.include_router(knowledge_router, prefix=settings.API_V1_PREFIX)
 app.include_router(assistant_router, prefix=settings.API_V1_PREFIX)
 app.include_router(reports_router, prefix=settings.API_V1_PREFIX)
 app.include_router(llm_router, prefix=settings.API_V1_PREFIX)
+app.include_router(weblogs_router, prefix=settings.API_V1_PREFIX)
+app.include_router(learning_router, prefix=settings.API_V1_PREFIX)
 # Include WebSockets at both /ws and /api/v1/ws for reverse proxy convenience
 app.include_router(realtime_router, prefix=settings.API_V1_PREFIX)
 app.include_router(realtime_router)

@@ -4,7 +4,7 @@ from typing import Optional, Tuple
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.detection.rules import DETECTION_RULES, DetectionRule
+from app.detection.rules import DETECTION_RULES, RULES_BY_ID, WEB_PROTOCOLS, DetectionRule
 from app.models.event import SecurityEvent
 from app.models.incident import Incident, IncidentEvent
 
@@ -14,6 +14,13 @@ class DetectionEngine:
     def _find_matching_rule(event: SecurityEvent) -> Optional[DetectionRule]:
         """Match event to detection rule using event_type, protocol, and signatures."""
         e_type = event.event_type.upper()
+        # Web-application telemetry (e.g. from access logs) has its own rules, so web credential
+        # stuffing and scanning are not reported as SSH brute force or network port scans.
+        if (event.protocol or "").upper() in WEB_PROTOCOLS:
+            if e_type in ("AUTH_FAILURE", "BRUTE_FORCE"):
+                return RULES_BY_ID["RULE-007"]
+            if e_type in ("RECON", "WEB_SCAN"):
+                return RULES_BY_ID["RULE-008"]
         for rule in DETECTION_RULES:
             if "BRUTE_FORCE" in rule.attack_category or rule.mitre_technique_id == "T1110.001":
                 if e_type in ["AUTH_FAILURE", "BRUTE_FORCE"] and event.protocol.upper() in ["SSH", "RDP"]:

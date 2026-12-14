@@ -117,11 +117,24 @@ Sign in as an administrator, open **Settings > AI Models** (`http://localhost:80
 
 Keys can alternatively be supplied as environment variables (`OPENROUTER_API_KEY`, `GROQ_API_KEY`, `OPENAI_API_KEY`, `NVIDIA_NIM_API_KEY` with `AI_PROVIDER` / `AI_MODEL`). Settings saved in the UI take precedence. Set a dedicated `LLM_ENCRYPTION_KEY` in production.
 
+### Step 3b: Watch Live Web Logs
+1. Open **Live Log Console** (`http://localhost:8080/logs`) and click **Start traffic** to stream synthetic access logs from the fictional `shop.sentrix.lab` application.
+2. In **Traffic simulator**, adjust the baseline rate, and switch on suspicious patterns (credential stuffing, vulnerability scanner, SQL injection, XSS, path traversal, scraping bot, upstream outage) with an intensity slider, or **Burst** 20 records at once.
+3. Lines are colour-coded by level (Info, Warning, Error, Critical) and status class. Filter by level, status, **Detected only** or text; **Pause view** to read while logs keep arriving; click a line for its full detail.
+4. Detection is done by the patterns SENTRIX **learned from its knowledge base**, not by the simulator. The **Learned detection coverage** strip scores them live against the simulator's ground truth: attackers caught, recall, precision, false alarms and how many requests each attack needed before it was flagged. Attacks no trained document covers show as *missed* (and `○ undetected` in the console).
+5. Detections are escalated into **Security Events** (at most one per event type and client every 10 s), so incidents such as *Web Login Credential Stuffing* open automatically. Click **Stop traffic** when done.
+
+### Step 3c: Teach SENTRIX a New Threat
+1. Upload a document describing an attack (for example a path-traversal playbook) on **Knowledge Base** and train it. The pipeline's **Learn** stage turns it into signatures, IOCs, thresholds and watch items, each validated against known-good traffic.
+2. Open **Learned Detections** (`/knowledge/detections`) to see what was learned and from which document, test a log line, or disable a pattern.
+3. Back on **Live Log Console**, the attack that was *missed* is now caught, usually on its first request.
+4. On an incident, mark it **Real threat** or **False positive**. The learned patterns behind it gain or lose confidence; patterns that keep producing false positives are suppressed automatically.
+
 ### Step 4 (Optional): Add Your Own Threat Knowledge
 1. Open **Knowledge Base** (`http://localhost:8080/knowledge`) and click **Add knowledge**.
 2. Drop a PDF / Word (.docx) / .txt / .md file (up to 20 MB) or paste text, give it a title and category, and click **Upload**.
 3. When the upload finishes, choose **Start training** (chunk, embed and build graph nodes; progress is shown live) or **Keep as draft** (stored only; train it later from its card).
-4. Use **Test retrieval** to confirm what the agents will retrieve. Only trained (`INDEXED`) documents are used by agents and the SOC Assistant.
+4. Use **Test retrieval** to confirm what the agents will retrieve. Delete a document with the bin icon on its card. Administrators can also **Delete all**, after typing `DELETE ALL` to confirm. Either way the documents, chunks, embeddings, graph nodes and edges, and learned patterns are removed from the database and the retrieval index, and deleted default documents are not re-seeded. Only trained (`INDEXED`) documents are used by agents and the SOC Assistant.
 5. Open **Knowledge Graph** (`http://localhost:8080/knowledge/graph`, or **View in graph** on a trained document) to explore the extracted entities and relationships:
    - Hover a node to light up its connections. Click it to see its relationships and the source text it came from. Right-click (or **Focus on its neighbourhood**) to isolate its 1-2 hop subgraph.
    - Switch between **2D** and **3D**, choose a **Force**, **Clustered** or **Circular** layout, and tune repulsion, link length and centre pull in **Physics** (freeze, drag to pin, re-layout).

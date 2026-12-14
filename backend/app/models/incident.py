@@ -52,6 +52,8 @@ class Incident(Base, TimestampMixin):
     hypotheses_json: Mapped[Optional[List[Dict[str, Any]]]] = mapped_column(JSONB, nullable=True)
     response_recommendations: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSONB, nullable=True)
     human_approved: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Analyst verdict (TRUE_POSITIVE / FALSE_POSITIVE): feeds learned-pattern confidence
+    analyst_verdict: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
     approved_by_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),

@@ -24,6 +24,7 @@ class IncidentResponse(BaseModel):
     response_recommendations: Optional[Dict[str, Any]]
     human_approved: bool
     approved_by_id: Optional[uuid.UUID]
+    analyst_verdict: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
@@ -39,6 +40,11 @@ class PaginatedIncidentsResponse(BaseModel):
 
 class IncidentUpdateStatusRequest(BaseModel):
     status: str = Field(..., description="NEW, TRIAGED, INVESTIGATING, CONTAINED, RESOLVED, CLOSED")
+    notes: Optional[str] = None
+
+
+class IncidentVerdictRequest(BaseModel):
+    verdict: str = Field(..., description="TRUE_POSITIVE or FALSE_POSITIVE")
     notes: Optional[str] = None
 
 

@@ -15,6 +15,7 @@ from app.models.chat import ChatSession, ChatMessage
 from app.models.report import Report
 from app.models.audit import AuditLog
 from app.models.llm_config import LLMProviderConfig
+from app.models.threat_pattern import ThreatPattern
 
 __all__ = [
     "Base",
@@ -34,5 +35,6 @@ __all__ = [
     "Report",
     "AuditLog",
     "LLMProviderConfig",
+    "ThreatPattern",
 ]
 
