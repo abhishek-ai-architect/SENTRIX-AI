@@ -305,6 +305,18 @@ class ApiClient {
   }
 
   /** Administrator: delete every document with its chunks, embeddings, graph and learned patterns. */
+  async deleteAllEvents(): Promise<Record<string, number>> {
+    return this.request<Record<string, number>>(`/events?confirm=${encodeURIComponent('DELETE ALL')}`, { method: 'DELETE' });
+  }
+
+  async deleteAllIncidents(): Promise<Record<string, number>> {
+    return this.request<Record<string, number>>(`/incidents?confirm=${encodeURIComponent('DELETE ALL')}`, { method: 'DELETE' });
+  }
+
+  async deleteAllAgentRuns(): Promise<Record<string, number>> {
+    return this.request<Record<string, number>>(`/agents/runs?confirm=${encodeURIComponent('DELETE ALL')}`, { method: 'DELETE' });
+  }
+
   async deleteAllKnowledge(): Promise<KnowledgeWipeResult> {
     return this.request<KnowledgeWipeResult>(`/knowledge?confirm=${encodeURIComponent('DELETE ALL')}`, {
       method: 'DELETE',

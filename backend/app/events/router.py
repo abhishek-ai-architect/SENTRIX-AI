@@ -21,6 +21,19 @@ from app.models.user import User
 router = APIRouter(tags=["Security Events & Simulator"])
 
 
+@router.delete("/events", response_model=dict)
+async def delete_all_events(
+    confirm: str = Query(..., description="Must be DELETE ALL"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Administrator only: delete every security event and its incident links (incidents are kept)."""
+    from app.core.purge import check_wipe_allowed, delete_all_events
+
+    check_wipe_allowed(current_user, confirm)
+    return await delete_all_events(db, current_user)
+
+
 @router.get("/events", response_model=PaginatedEventsResponse)
 async def get_events(
     page: int = Query(1, ge=1),

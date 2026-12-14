@@ -6,6 +6,7 @@ import { Filter, Radio, RefreshCw } from 'lucide-react';
 import { DataPagination } from '@/components/tables/DataPagination';
 import { DataTable } from '@/components/tables/DataTable';
 import { PremiumButton } from '@/components/ui/PremiumButton';
+import { DeleteAllButton } from '@/components/ui/DeleteAllButton';
 import { SearchInput } from '@/components/ui/SearchInput';
 import { SeverityBadge } from '@/components/ui/SeverityBadge';
 import { api } from '@/services/api/apiClient';
@@ -106,6 +107,13 @@ export const EventsPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-3">
+          <DeleteAllButton
+            noun="security events"
+            description="Every security event is permanently deleted from the database, along with its links to incidents. Incidents themselves are kept. Running simulators and the live log console will keep adding new events."
+            onDelete={() => api.deleteAllEvents()}
+            summarize={(c) => `${c.events ?? 0} events and ${c.incident_links ?? 0} incident links removed.`}
+            invalidate={['securityEvents', 'incidents', 'incidentEvents', 'dashboardMetrics']}
+          />
           <PremiumButton
             size="sm"
             variant="secondary"

@@ -6,6 +6,7 @@ import { AlertOctagon, ArrowRight, Eye, Filter, RefreshCw, Sparkles } from 'luci
 import { DataPagination } from '@/components/tables/DataPagination';
 import { DataTable } from '@/components/tables/DataTable';
 import { PremiumButton } from '@/components/ui/PremiumButton';
+import { DeleteAllButton } from '@/components/ui/DeleteAllButton';
 import { SearchInput } from '@/components/ui/SearchInput';
 import { SeverityBadge } from '@/components/ui/SeverityBadge';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -133,6 +134,13 @@ export const IncidentsPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-3">
+          <DeleteAllButton
+            noun="incidents"
+            description="Every incident is permanently deleted from the database, with its event links and the agent runs that investigated it. Security events are kept, and reports keep their text but lose the incident link. Learned detections keep the verdicts already recorded."
+            onDelete={() => api.deleteAllIncidents()}
+            summarize={(c) => `${c.incidents ?? 0} incidents, ${c.incident_links ?? 0} event links and ${c.agent_runs ?? 0} agent runs removed.`}
+            invalidate={['incidents', 'incident', 'incidentEvents', 'incidentInvestigation', 'agentRuns', 'agentRunDetail', 'dashboardMetrics']}
+          />
           <PremiumButton
             size="sm"
             variant="secondary"

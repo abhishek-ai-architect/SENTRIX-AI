@@ -25,11 +25,44 @@ SENTRIX AI provides real-time security telemetry monitoring, rule-based threat c
 
 ---
 
-## 2. Core Capabilities
+## 2. How It Works
+
+1. **Train knowledge.** Upload threat research, MITRE techniques or playbooks. SENTRIX chunks and embeds them and builds a knowledge graph of entities and relationships. It also **learns detection patterns**: log signatures, IOCs, per-source thresholds and watch items, each tested against normal traffic before going live.
+2. **Watch live traffic.** The Live Log Console streams access logs from a simulated web shop. Every line is checked against the learned patterns, and matches are flagged in real time.
+3. **Escalate and investigate.** Detections become Security Events and are correlated into Incidents. LangGraph agents triage and investigate them, grounding their answers in the knowledge graph.
+4. **Human decides.** Response plans stay simulated until an analyst approves them. Analyst verdicts (real threat or false positive) make the learned patterns more or less confident, so detection improves over time.
+
+The simulators only offer attacks SENTRIX has learned, so everything you inject can be detected. Train a document about a new attack and it unlocks.
+
+### Knowledge Graph (3D)
+
+Entities and relationships extracted from trained documents: the same graph the agents retrieve from. It can be viewed in 2D or 3D, filtered by document and entity type, or queried with *Ask the knowledge graph*.
+
+<p align="center">
+  <img src="docs/assets/screenshots/knowledge-graph-3d.png" alt="SENTRIX knowledge graph in 3D view" width="900" />
+</p>
+
+### Live Log Console (`/logs`)
+
+Live access logs, colour-coded by level and status, with traffic charts, top clients and paths. The *Learned detection coverage* strip scores SENTRIX's learned patterns against the simulator's ground truth: attackers caught, recall, precision, false alarms and requests needed before detection.
+
+<p align="center">
+  <img src="docs/assets/screenshots/live-log-console.png" alt="Live Log Console with learned detection coverage and traffic simulator" width="900" />
+</p>
+
+Click any line to see which learned pattern flagged it, which document it was learned from, and what the simulator actually injected.
+
+<p align="center">
+  <img src="docs/assets/screenshots/live-log-detail.png" alt="Log record detail with SENTRIX detection and simulator ground truth" width="900" />
+</p>
+
+---
+
+## 3. Core Capabilities
 
 - **Real-Time Telemetry & Attack Simulation**:
   - Live WebSocket telemetry stream with exponential backoff and jitter reconnection.
-  - Interactive Attack Simulation Studio supporting 6 adversarial scenarios:
+  - Interactive Attack Simulation Studio (`/simulator`) offering only the attacks SENTRIX has learned from trained knowledge, with an Auto Feeder for continuous injection. It covers up to 6 scenarios:
     - `SSH Credential Stuffing & Brute Force` (MITRE T1110.001)
     - `Horizontal Subnet Port Reconnaissance` (MITRE T1046)
     - `Web Application SQL Injection Exploit` (MITRE T1190)
@@ -53,6 +86,8 @@ SENTRIX AI provides real-time security telemetry monitoring, rule-based threat c
   - Masked API key input with show/hide toggle; keys are Fernet-encrypted at rest and only ever displayed masked.
   - One-click **Save & Test**: sends a live probe completion, then saves and activates only on success, reporting latency and the masked key.
   - Automatic fallback to the offline heuristic engine, with a circuit breaker, if a provider fails.
+- **Data Management**:
+  - Administrators can **Delete all** records on Knowledge Base, Security Events, Incidents and Agent Workflows. A typed `DELETE ALL` confirmation is required, each wipe runs in one database transaction, and it is recorded in the audit log.
 - **Interactive SOC AI Assistant**:
   - Conversational investigation chat with grounded citations linked directly to indexed NIST playbooks and MITRE guidance.
 - **Enterprise Design System**:
@@ -60,7 +95,7 @@ SENTRIX AI provides real-time security telemetry monitoring, rule-based threat c
 
 ---
 
-## 3. Technology Stack
+## 4. Technology Stack
 
 ### Frontend
 - **React 19** with strict TypeScript
@@ -83,7 +118,7 @@ SENTRIX AI provides real-time security telemetry monitoring, rule-based threat c
 
 ---
 
-## 4. Quickstart — Single Command Launch
+## 5. Quickstart — Single Command Launch
 
 ### Step 1: Clone and Configure Environment
 ```bash
@@ -119,7 +154,7 @@ Keys can alternatively be supplied as environment variables (`OPENROUTER_API_KEY
 
 ### Step 3b: Watch Live Web Logs
 1. Open **Live Log Console** (`http://localhost:8080/logs`) and click **Start traffic** to stream synthetic access logs from the fictional `shop.sentrix.lab` application.
-2. In **Traffic simulator**, adjust the baseline rate, and switch on suspicious patterns (credential stuffing, vulnerability scanner, SQL injection, XSS, path traversal, scraping bot, upstream outage) with an intensity slider, or **Burst** 20 records at once.
+2. In **Traffic simulator**, adjust the baseline rate, and switch on the **learned attacks** (credential stuffing, vulnerability scanner, SQL injection, XSS, path traversal or scraping bot, once a trained document covers them) with an intensity slider, or **Burst** 20 records at once. The upstream outage is an operational condition, not an attack, and is always available.
 3. Lines are colour-coded by level (Info, Warning, Error, Critical) and status class. Filter by level, status, **Detected only** or text; **Pause view** to read while logs keep arriving; click a line for its full detail.
 4. Detection is done by the patterns SENTRIX **learned from its knowledge base**, not by the simulator. The **Learned detection coverage** strip scores them live against the simulator's ground truth: attackers caught, recall, precision, false alarms and how many requests each attack needed before it was flagged. Attacks no trained document covers show as *missed* (and `○ undetected` in the console).
 5. Detections are escalated into **Security Events** (at most one per event type and client every 10 s), so incidents such as *Web Login Credential Stuffing* open automatically. Click **Stop traffic** when done.
@@ -149,7 +184,7 @@ Keys can alternatively be supplied as environment variables (`OPENROUTER_API_KEY
 
 ---
 
-## 5. API Documentation
+## 6. API Documentation
 
 Interactive Swagger and OpenAPI specifications are available once the backend is running:
 - **Swagger UI**: `http://localhost:8080/api/docs`
@@ -158,7 +193,7 @@ Interactive Swagger and OpenAPI specifications are available once the backend is
 
 ---
 
-## 6. Testing
+## 7. Testing
 
 ### Run Backend Unit & Integration Tests:
 ```bash
@@ -173,7 +208,7 @@ npm test
 
 ---
 
-## 7. Architecture & Deliverables
+## 8. Architecture & Deliverables
 
 - Detailed system architecture: [`architecture.md`](architecture.md)
 - Multi-agent specifications: [`agents.md`](agents.md)

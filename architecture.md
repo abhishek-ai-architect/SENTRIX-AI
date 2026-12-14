@@ -684,6 +684,18 @@ Retrieval (agents, assistant, POST /knowledge/retrieve)
 
 Uploads, training requests and deletions are written to `audit_logs` (`KNOWLEDGE_DOCUMENT_UPLOADED`, `KNOWLEDGE_TRAINING_REQUESTED`, `KNOWLEDGE_DOCUMENT_DELETED`, `KNOWLEDGE_BASE_WIPED`). A `KNOWLEDGE_DOCUMENT_DELETED` row is also a tombstone: `scripts/seed_knowledge.py` (run by `bootstrap_admin` on every start) does not re-create a default document an administrator deleted, unless `SEED_RESTORE_DELETED=1`.
 
+#### Delete all: events, incidents, agent runs (`app/core/purge.py`)
+
+These endpoints are for administrators only. Each needs `?confirm=DELETE ALL`, runs in one transaction, returns the deleted counts and writes an audit row. The **Delete all** buttons on `/events`, `/incidents` and `/agents` call them after a typed confirmation.
+
+| Endpoint | Deletes | Keeps | Audit action |
+|---|---|---|---|
+| `DELETE /events` | every security event and its `incident_events` links | incidents | `SECURITY_EVENTS_DELETED_ALL` |
+| `DELETE /incidents` | every incident, its event links and the agent runs linked to it | security events; reports (the link is cleared by `ON DELETE SET NULL`); learned-pattern verdicts | `INCIDENTS_DELETED_ALL` |
+| `DELETE /agents/runs` | every agent run | incident summaries and recommendations | `AGENT_RUNS_DELETED_ALL` |
+
+`tests/test_purge.py` checks the database effects when `TEST_DATABASE_URL` points at a disposable Postgres database.
+
 ### 10.3 Knowledge Graph Explorer (`/knowledge/graph`)
 
 The explorer reads only the published retrieval index (`app/knowledge/graph_explorer.py`), so it shows exactly what agents retrieve from and needs no database query (7-27 ms for the full graph). The UI lives in `frontend/src/features/knowledge/graph/`.

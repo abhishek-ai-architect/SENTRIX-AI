@@ -19,6 +19,19 @@ from app.models.user import User
 router = APIRouter(tags=["Incident Management & Dashboard"])
 
 
+@router.delete("/incidents", response_model=dict)
+async def delete_all_incidents(
+    confirm: str = Query(..., description="Must be DELETE ALL"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Administrator only: delete every incident, its event links and its agent runs (events are kept)."""
+    from app.core.purge import check_wipe_allowed, delete_all_incidents
+
+    check_wipe_allowed(current_user, confirm)
+    return await delete_all_incidents(db, current_user)
+
+
 @router.get("/dashboard/metrics", response_model=DashboardMetricsResponse)
 async def get_dashboard_metrics(
     current_user: User = Depends(get_current_user),

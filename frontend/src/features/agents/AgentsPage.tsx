@@ -6,6 +6,7 @@ import { CheckCircle2, Clock, Eye, RefreshCw, Workflow, XCircle } from 'lucide-r
 import { DataPagination } from '@/components/tables/DataPagination';
 import { DataTable } from '@/components/tables/DataTable';
 import { PremiumButton } from '@/components/ui/PremiumButton';
+import { DeleteAllButton } from '@/components/ui/DeleteAllButton';
 import { api } from '@/services/api/apiClient';
 import { AgentRun } from '@/types';
 
@@ -137,14 +138,23 @@ export const AgentsPage: React.FC = () => {
           </p>
         </div>
 
-        <PremiumButton
-          size="sm"
-          variant="secondary"
-          leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
-          onClick={() => refetch()}
-        >
-          Refresh Runs
-        </PremiumButton>
+        <div className="flex items-center gap-3">
+          <DeleteAllButton
+            noun="agent runs"
+            description="Every agent run (triage, investigation and response recommendation, with their inputs, outputs and tool calls) is permanently deleted from the database. Incidents keep their summaries and recommendations."
+            onDelete={() => api.deleteAllAgentRuns()}
+            summarize={(c) => `${c.agent_runs ?? 0} agent runs removed.`}
+            invalidate={['agentRuns', 'agentRunDetail', 'dashboardMetrics']}
+          />
+          <PremiumButton
+            size="sm"
+            variant="secondary"
+            leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+            onClick={() => refetch()}
+          >
+            Refresh Runs
+          </PremiumButton>
+        </div>
       </div>
 
       {/* Table */}

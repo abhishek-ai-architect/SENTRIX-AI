@@ -13,6 +13,19 @@ from app.models.user import User
 router = APIRouter(tags=["Agent Workflows & LangGraph"])
 
 
+@router.delete("/agents/runs", response_model=dict)
+async def delete_all_agent_runs(
+    confirm: str = Query(..., description="Must be DELETE ALL"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Administrator only: delete every agent run (incidents keep their summaries)."""
+    from app.core.purge import check_wipe_allowed, delete_all_agent_runs
+
+    check_wipe_allowed(current_user, confirm)
+    return await delete_all_agent_runs(db, current_user)
+
+
 @router.post("/agents/investigate", response_model=AgentRunResponse)
 async def trigger_investigation(
     payload: TriggerInvestigationRequest,
