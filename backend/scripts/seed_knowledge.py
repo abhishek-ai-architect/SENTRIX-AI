@@ -1,56 +1,76 @@
 import asyncio
+import hashlib
 import os
 import sys
 
 # Ensure backend root is on sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from sqlalchemy import select
-from app.ai.vector_store import FAISSVectorStore
+from sqlalchemy import func, select
+
 from app.core.database import AsyncSessionLocal
 from app.knowledge.default_docs import DEFAULT_KNOWLEDGE_DOCUMENTS
-from app.models.knowledge import KnowledgeDocument
+from app.models.knowledge import DOC_STATUS_DRAFT, DOC_STATUS_INDEXED, KnowledgeChunk, KnowledgeDocument
+from app.rag.embeddings import EmbeddingModel
+from app.rag.index import rebuild_from_db
+from app.rag.pipeline import train_document
+from app.rag.tokenizer import count_tokens
 
 
 async def seed_knowledge_base():
-    """Seed default MITRE ATT&CK techniques and defensive playbooks into DB and FAISS."""
-    print("[SENTRIX AI] Seeding cybersecurity knowledge base and FAISS vector index...")
-    vector_store = FAISSVectorStore.get_instance()
-    chunks_to_index = []
+    """Seed curated MITRE ATT&CK / NIST documents and train them through the RAG pipeline.
+
+    Idempotent: a seeded document is (re)trained only when it is not INDEXED with the
+    current embedding model (first boot, model change, or migration from the legacy store).
+    Seeds always use the deterministic extractor so bootstrap never calls a paid LLM.
+    """
+    model = EmbeddingModel.get()
+    print(f"[SENTRIX AI] Seeding knowledge base (embedding model: {model.model_name}, dim={model.dim})")
+    to_train = []
 
     async with AsyncSessionLocal() as session:
         for doc_data in DEFAULT_KNOWLEDGE_DOCUMENTS:
-            existing = await session.get(KnowledgeDocument, doc_data["id"])
-            if not existing:
+            content = doc_data["content"]
+            doc = await session.get(KnowledgeDocument, doc_data["id"])
+            if not doc:
                 doc = KnowledgeDocument(
                     id=doc_data["id"],
                     title=doc_data["title"],
                     category=doc_data["category"],
                     version=doc_data["version"],
                     source_reference=doc_data["source_reference"],
-                    content=doc_data["content"],
-                    chunk_count=1,
-                    faiss_index_version="v1",
-                    is_active=True
+                    content=content,
+                    chunk_count=0,
+                    faiss_index_version="none",
+                    is_active=True,
+                    status=DOC_STATUS_DRAFT,
                 )
                 session.add(doc)
                 print(f"  + Added knowledge document: {doc_data['title']}")
-
-            chunks_to_index.append({
-                "document_id": doc_data["id"],
-                "title": doc_data["title"],
-                "category": doc_data["category"],
-                "text": f"{doc_data['title']}\n{doc_data['content']}",
-                "source": doc_data["source_reference"]
-            })
-
+            doc.source_type = "SEEDED"
+            doc.mime_type = "text/markdown"
+            doc.char_count = len(content)
+            doc.token_count = count_tokens(content)
+            doc.content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
+            doc.uploaded_by = "system"
+            chunks = (await session.execute(
+                select(func.count()).select_from(KnowledgeChunk)
+                .where(KnowledgeChunk.document_id == doc.id,
+                       KnowledgeChunk.embedding_model == model.model_name)
+            )).scalar_one()
+            if doc.status != DOC_STATUS_INDEXED or doc.embedding_model != model.model_name or not chunks:
+                to_train.append(doc.id)
         await session.commit()
 
-    # Re-index chunks in FAISS
-    added = vector_store.add_documents(chunks_to_index)
-    print(f"[SENTRIX AI] Indexed {added} knowledge chunks into FAISS vector store successfully.")
+    for doc_id in to_train:
+        result = await train_document(doc_id, AsyncSessionLocal, force_heuristic=True)
+        print(f"  * Trained {doc_id}: {result}")
+
+    async with AsyncSessionLocal() as session:
+        index = await rebuild_from_db(session)
+    print(f"[SENTRIX AI] RAG index {index.version}: {len(index.chunks)} chunks, "
+          f"{len(index.entities)} entities, {len(index.relations)} relations.")
 
 
 if __name__ == "__main__":
     asyncio.run(seed_knowledge_base())
-

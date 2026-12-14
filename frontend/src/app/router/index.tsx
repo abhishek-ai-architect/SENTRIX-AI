@@ -39,6 +39,9 @@ const AssistantPage = lazy(() =>
 const KnowledgePage = lazy(() =>
   import('@/features/knowledge/KnowledgePage').then((m) => ({ default: m.KnowledgePage }))
 );
+const KnowledgeGraphPage = lazy(() =>
+  import('@/features/knowledge/graph/KnowledgeGraphPage').then((m) => ({ default: m.KnowledgeGraphPage }))
+);
 const KnowledgeDetailPage = lazy(() =>
   import('@/features/knowledge/KnowledgeDetailPage').then((m) => ({ default: m.KnowledgeDetailPage }))
 );
@@ -202,6 +205,14 @@ export const router = createBrowserRouter([
         element: (
           <SuspenseWrapper>
             <KnowledgePage />
+          </SuspenseWrapper>
+        ),
+      },
+      {
+        path: '/knowledge/graph',
+        element: (
+          <SuspenseWrapper>
+            <KnowledgeGraphPage />
           </SuspenseWrapper>
         ),
       },

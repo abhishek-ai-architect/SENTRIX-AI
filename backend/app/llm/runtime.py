@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import logging
 import re
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import AsyncIterator, Any, Dict, List, Optional, Tuple, Union
 
 import httpx
 
@@ -213,22 +213,14 @@ def _is_response_format_rejection(exc: Exception) -> bool:
     return any(tok in text for tok in ("response_format", "json_object", "json mode", "json_schema", "structured output"))
 
 
-async def complete(
+def _completion_kwargs(
     runtime: LLMRuntimeConfig,
     messages: List[Dict[str, str]],
-    *,
-    temperature: float = 0.2,
-    max_tokens: Optional[int] = None,
-    json_mode: bool = False,
-    timeout: Optional[float] = None,
-    num_retries: int = 1,
-) -> Tuple[str, Dict[str, Any]]:
-    """Execute one chat completion through LiteLLM. Returns (content, usage). Raises LLMCallError."""
-    if litellm is None:  # pragma: no cover
-        raise LLMCallError("LiteLLM is not installed in this environment.", "CONFIGURATION")
-    if runtime.is_offline:
-        raise LLMCallError("Offline heuristic engine does not use LiteLLM.", "CONFIGURATION")
-
+    temperature: float,
+    max_tokens: Optional[int],
+    timeout: Optional[float],
+    num_retries: int,
+) -> Dict[str, Any]:
     kwargs: Dict[str, Any] = {
         "model": runtime.litellm_model,
         "messages": messages,
@@ -249,6 +241,26 @@ async def complete(
         kwargs["api_base"] = runtime.base_url.rstrip("/")
     if runtime.provider == "openrouter":
         kwargs["extra_headers"] = {"HTTP-Referer": "https://sentrix.local", "X-Title": "SENTRIX AI SOC"}
+    return kwargs
+
+
+async def complete(
+    runtime: LLMRuntimeConfig,
+    messages: List[Dict[str, str]],
+    *,
+    temperature: float = 0.2,
+    max_tokens: Optional[int] = None,
+    json_mode: bool = False,
+    timeout: Optional[float] = None,
+    num_retries: int = 1,
+) -> Tuple[str, Dict[str, Any]]:
+    """Execute one chat completion through LiteLLM. Returns (content, usage). Raises LLMCallError."""
+    if litellm is None:  # pragma: no cover
+        raise LLMCallError("LiteLLM is not installed in this environment.", "CONFIGURATION")
+    if runtime.is_offline:
+        raise LLMCallError("Offline heuristic engine does not use LiteLLM.", "CONFIGURATION")
+
+    kwargs = _completion_kwargs(runtime, messages, temperature, max_tokens, timeout, num_retries)
 
     # Only request JSON mode when the model is known (or assumed) to support it.
     use_json = json_mode and model_supports(runtime.provider, runtime.model, "json_mode") is not False
@@ -287,3 +299,117 @@ async def complete(
     except Exception:
         pass
     return content, usage
+
+
+class ReasoningProgress:
+    """Yielded by ``stream_complete(report_reasoning=True)`` while a reasoning model is thinking."""
+
+    __slots__ = ("chars",)
+
+    def __init__(self, chars: int):
+        self.chars = chars
+
+    def __repr__(self) -> str:  # pragma: no cover
+        return f"ReasoningProgress({self.chars})"
+
+
+REASONING_REPORT_EVERY = 400  # chars of reasoning between progress reports
+
+
+async def stream_complete(
+    runtime: LLMRuntimeConfig,
+    messages: List[Dict[str, str]],
+    *,
+    temperature: float = 0.2,
+    max_tokens: Optional[int] = None,
+    timeout: Optional[float] = None,
+    report_reasoning: bool = False,
+    reasoning_effort: Optional[str] = None,
+) -> AsyncIterator[Union[str, ReasoningProgress]]:
+    """Stream a chat completion as text deltas. Reasoning (``reasoning_content`` or inline
+    <think>...</think> blocks) never reaches the answer; with ``report_reasoning`` its progress is
+    reported as ``ReasoningProgress`` items so a UI can show that the model is thinking.
+
+    Raises LLMCallError if the call fails, or if the token budget ran out before any answer text
+    (a reasoning model that spent everything thinking); callers fall back to a non-LLM answer.
+
+    ``reasoning_effort`` ("low" | "medium" | "high") is forwarded where it is safe for every model
+    of the provider: OpenRouter normalises ``reasoning.effort`` and ignores it for models that do
+    not reason. Other providers keep their defaults.
+    """
+    if litellm is None:  # pragma: no cover
+        raise LLMCallError("LiteLLM is not installed in this environment.", "CONFIGURATION")
+    if runtime.is_offline:
+        raise LLMCallError("Offline heuristic engine does not use LiteLLM.", "CONFIGURATION")
+    kwargs = _completion_kwargs(runtime, messages, temperature, max_tokens, timeout, 0)
+    kwargs["stream"] = True
+    if reasoning_effort and runtime.provider == "openrouter":
+        kwargs["extra_body"] = {"reasoning": {"effort": reasoning_effort}}
+    try:
+        stream = await litellm.acompletion(**kwargs)
+    except Exception as exc:
+        raise _classify(exc, runtime.api_key) from None
+
+    in_think = False
+    buffer = ""
+    reasoning_chars = 0
+    reported = 0
+    produced = False
+    finish: Optional[str] = None
+    try:
+        async for part in stream:
+            try:
+                choice = part.choices[0]
+                delta = choice.delta.content or ""
+                thought = getattr(choice.delta, "reasoning_content", None) or ""
+                finish = getattr(choice, "finish_reason", None) or finish
+            except Exception:
+                delta, thought = "", ""
+            if thought:
+                reasoning_chars += len(thought)
+            if report_reasoning and reasoning_chars - reported >= REASONING_REPORT_EVERY and not produced:
+                reported = reasoning_chars
+                yield ReasoningProgress(reasoning_chars)
+            if not delta:
+                continue
+            if in_think:
+                reasoning_chars += len(delta)
+            buffer += delta
+            out = ""
+            while buffer:
+                if in_think:
+                    end = buffer.find("</think>")
+                    if end == -1:
+                        buffer = buffer[-8:]  # keep a tail in case the tag is split
+                        break
+                    buffer = buffer[end + len("</think>"):]
+                    in_think = False
+                else:
+                    start = buffer.find("<think>")
+                    if start == -1:
+                        # hold back a possible partial "<think>" split across deltas
+                        lt = buffer.rfind("<")
+                        tail = buffer[lt:] if lt != -1 else ""
+                        safe = lt if tail and len(tail) < 7 and "<think>".startswith(tail) else len(buffer)
+                        out += buffer[:safe]
+                        buffer = buffer[safe:]
+                        break
+                    out += buffer[:start]
+                    buffer = buffer[start + len("<think>"):]
+                    in_think = True
+            if out:
+                produced = produced or bool(out.strip())
+                yield out
+        if buffer and not in_think:
+            produced = produced or bool(buffer.strip())
+            yield buffer
+        if not produced:
+            if finish == "length":
+                raise LLMCallError(
+                    "The model used its whole token budget on reasoning before answering.", "EMPTY_RESPONSE"
+                )
+            raise LLMCallError("The model returned no answer text.", "EMPTY_RESPONSE")
+    except LLMCallError:
+        raise
+    except Exception as exc:
+        raise _classify(exc, runtime.api_key) from None

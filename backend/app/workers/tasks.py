@@ -45,3 +45,32 @@ def simulate_events_task():
 
     return asyncio.run(_generate())
 
+
+
+@celery_app.task(
+    name="app.workers.tasks.train_knowledge_document_task",
+    time_limit=3600,
+    soft_time_limit=3540,
+    acks_late=True,
+)
+def train_knowledge_document_task(document_id: str, force_heuristic: bool = False):
+    """Run the RAG ingestion pipeline (chunk -> embed -> graph -> index) for one document.
+
+    A dedicated NullPool engine is created per run: asyncio.run() starts a fresh event loop
+    each time and pooled asyncpg connections cannot cross event loops.
+    """
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from app.core.config import settings
+    from app.rag.pipeline import train_document
+
+    async def _run():
+        engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
+        try:
+            factory = async_sessionmaker(bind=engine, expire_on_commit=False, autoflush=False)
+            return await train_document(document_id, factory, force_heuristic=force_heuristic)
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(_run())

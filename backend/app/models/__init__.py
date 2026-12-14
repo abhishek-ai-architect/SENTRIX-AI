@@ -5,7 +5,12 @@ from app.models.session import RefreshSession
 from app.models.event import SecurityEvent
 from app.models.incident import Incident, IncidentEvent
 from app.models.agent_run import AgentRun
-from app.models.knowledge import KnowledgeDocument
+from app.models.knowledge import (
+    KnowledgeChunk,
+    KnowledgeDocument,
+    KnowledgeEntity,
+    KnowledgeRelation,
+)
 from app.models.chat import ChatSession, ChatMessage
 from app.models.report import Report
 from app.models.audit import AuditLog
@@ -21,6 +26,9 @@ __all__ = [
     "IncidentEvent",
     "AgentRun",
     "KnowledgeDocument",
+    "KnowledgeChunk",
+    "KnowledgeEntity",
+    "KnowledgeRelation",
     "ChatSession",
     "ChatMessage",
     "Report",

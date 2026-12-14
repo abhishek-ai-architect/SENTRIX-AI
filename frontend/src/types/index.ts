@@ -104,18 +104,133 @@ export interface AgentRun {
   completed_at?: string | null;
 }
 
+export type KnowledgeStatus = 'DRAFT' | 'QUEUED' | 'PROCESSING' | 'INDEXED' | 'FAILED';
+export type KnowledgeStage =
+  | 'QUEUED'
+  | 'CHUNKING'
+  | 'EMBEDDING'
+  | 'EXTRACTING'
+  | 'GRAPH'
+  | 'INDEXING'
+  | 'INDEXED'
+  | 'FAILED';
+export type RetrievalMode = 'naive' | 'local' | 'global' | 'hybrid' | 'mix';
+
 export interface KnowledgeDocument {
   id: string;
   title: string;
   category: string;
   version: string;
   source_reference?: string | null;
-  content: string;
+  /** Full extracted text: only present on the detail endpoint. */
+  content?: string;
+  content_preview: string;
   chunk_count: number;
   faiss_index_version: string;
   is_active: boolean;
   created_at: string;
   updated_at: string;
+  source_type: 'SEEDED' | 'TEXT' | 'PDF' | 'DOCX' | 'TXT' | 'MARKDOWN' | string;
+  original_filename?: string | null;
+  mime_type?: string | null;
+  file_size_bytes?: number | null;
+  page_count?: number | null;
+  char_count: number;
+  token_count: number;
+  uploaded_by?: string | null;
+  status: KnowledgeStatus;
+  is_embedded: boolean;
+  training_stage?: KnowledgeStage | null;
+  training_progress: number;
+  training_error?: string | null;
+  training_started_at?: string | null;
+  trained_at?: string | null;
+  embedding_model?: string | null;
+  extraction_method?: string | null;
+  entity_count: number;
+  relation_count: number;
+}
+
+export interface KnowledgeUploadResult {
+  document: KnowledgeDocument;
+  warnings: string[];
+}
+
+export interface KnowledgeTrainResult {
+  document_id: string;
+  status: KnowledgeStatus;
+  dispatched_to: 'celery' | 'in_process';
+}
+
+export interface KnowledgeStats {
+  documents_total: number;
+  documents_by_status: Record<KnowledgeStatus, number>;
+  chunks: number;
+  entities: number;
+  relations: number;
+  embedding_model: string;
+  embedding_dimension: number;
+  embedding_backend: 'fastembed-onnx' | 'hash-fallback';
+  index: { version: string; chunks: number; entities: number; relations: number; built_at: number };
+  chunk_token_size: number;
+  chunk_overlap_tokens: number;
+  max_upload_mb: number;
+}
+
+export interface KnowledgeChunk {
+  id: string;
+  chunk_order: number;
+  heading?: string | null;
+  token_count: number;
+  content: string;
+  embedding_model?: string | null;
+  has_embedding: boolean;
+}
+
+export interface KnowledgeGraph {
+  document_id: string;
+  entities: {
+    id: string;
+    name: string;
+    entity_type: string;
+    description: string;
+    document_count: number;
+    chunk_count: number;
+  }[];
+  relations: {
+    id: string;
+    src_name: string;
+    tgt_name: string;
+    keywords: string;
+    description: string;
+    weight: number;
+  }[];
+  total_entities: number;
+  total_relations: number;
+}
+
+export interface RetrievedChunk {
+  chunk_id: string;
+  document_id: string;
+  title: string;
+  category: string;
+  source?: string | null;
+  text: string;
+  heading?: string | null;
+  chunk_order?: number;
+  relevance_score: number;
+  retrieval: string;
+}
+
+export interface RetrieveResult {
+  query: string;
+  mode: RetrievalMode;
+  chunks: RetrievedChunk[];
+  entities: { id: string; name: string; type: string; description: string; degree: number; score: number }[];
+  relations: { id: string; src: string; tgt: string; keywords: string; description: string; weight: number; score: number }[];
+  latency_ms: number;
+  embedding_model: string;
+  index_version: string;
 }
 
 export interface ChatCitation {
@@ -273,3 +388,119 @@ export interface LlmLiveModelsResponse {
   models: LlmModel[];
   fetched_at: string;
 }
+
+// --- Knowledge graph explorer ---
+export interface GraphNode {
+  id: string;
+  name: string;
+  entity_type: string;
+  description: string;
+  degree: number;
+  chunk_count: number;
+  document_ids: string[];
+  matched: boolean;
+}
+
+export interface GraphEdge {
+  id: string;
+  source: string;
+  target: string;
+  keywords: string;
+  description: string;
+  weight: number;
+}
+
+export interface GraphDocumentRef {
+  id: string;
+  title: string;
+  category: string;
+}
+
+export interface GraphExplorerData {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  total_nodes: number;
+  total_edges: number;
+  truncated: boolean;
+  type_counts: Record<string, number>;
+  documents: GraphDocumentRef[];
+  index_version: string;
+  embedding_model: string;
+}
+
+export interface GraphEntityDetail {
+  id: string;
+  name: string;
+  entity_type: string;
+  description: string;
+  degree: number;
+  neighbours: {
+    relation_id: string;
+    entity_id: string;
+    name: string;
+    entity_type: string;
+    keywords: string;
+    description: string;
+    weight: number;
+  }[];
+  chunks: { chunk_id: string; document_id: string; title: string; heading?: string | null; excerpt: string }[];
+  documents: GraphDocumentRef[];
+}
+
+/* ---------- Ask the graph (live retrieval trace) ---------- */
+
+export type GraphEntityMatch = 'exact' | 'semantic' | 'relation';
+
+export interface GraphAskEntity {
+  id: string;
+  name: string;
+  type: string;
+  score: number;
+  match: GraphEntityMatch;
+  degree: number;
+}
+
+export interface GraphAskRelation {
+  id: string;
+  src_id: string;
+  tgt_id: string;
+  src: string;
+  tgt: string;
+  keywords: string;
+  score: number;
+  via: 'semantic' | 'neighbour';
+  from_entity_id: string | null;
+}
+
+export interface GraphAskChunk {
+  n: number;
+  chunk_id: string;
+  document_id: string;
+  title: string;
+  heading?: string | null;
+  score: number;
+  retrieval: string;
+  entity_ids: string[];
+  excerpt: string;
+}
+
+export interface GraphAskCitation {
+  n: number;
+  document_id: string;
+  title: string;
+  chunk_id: string;
+}
+
+export type GraphAskEvent =
+  | { type: 'start'; query: string; mode: RetrievalMode; model: string; index_version: string; embedding_model: string }
+  | { type: 'keywords'; low_level: string[]; high_level: string[]; retrieval_ms: number }
+  | { type: 'entities'; items: GraphAskEntity[] }
+  | { type: 'relations'; items: GraphAskRelation[] }
+  | { type: 'subgraph'; nodes: GraphNode[]; edges: GraphEdge[] }
+  | { type: 'chunks'; items: GraphAskChunk[] }
+  | { type: 'answer_start'; model: string }
+  | { type: 'answer_thinking'; chars: number }
+  | { type: 'answer_delta'; text: string }
+  | { type: 'answer_done'; model: string; fallback: boolean; citations: GraphAskCitation[] }
+  | { type: 'done'; retrieval_ms: number; total_ms: number }
+  | { type: 'error'; message: string };

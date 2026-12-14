@@ -72,7 +72,9 @@ class AssistantService:
 
         # 2. Retrieve RAG context from FAISS
         vector_store = FAISSVectorStore.get_instance()
-        rag_hits = vector_store.search(content, top_k=3, threshold=0.15)
+        retrieval = vector_store.retrieve(content, top_k=3, mode="mix", threshold=0.15)
+        rag_hits = retrieval.chunks
+        graph_context = retrieval.context_block(max_entities=6, max_relations=6)
         citations = [
             {
                 "document_id": h.get("document_id"),
@@ -108,6 +110,7 @@ class AssistantService:
             f"User Question: {content}\n"
             f"{incident_context}\n"
             f"Grounding Knowledge Documents:\n{rag_text}\n\n"
+            + (f"Knowledge Graph Context:\n{graph_context}\n\n" if graph_context else "") +
             "Provide a thorough, structured, technical answer citing relevant defensive strategies."
         )
 

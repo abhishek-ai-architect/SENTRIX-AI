@@ -77,3 +77,26 @@
   animation: pulseGlow 2.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
+
+/* Animated diagonal stripes for live upload / training progress bars */
+@keyframes progress-stripes-move {
+  from { background-position: 0 0; }
+  to { background-position: 28px 0; }
+}
+.progress-stripes {
+  background-image: linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.18) 25%,
+    transparent 25%,
+    transparent 50%,
+    rgba(255, 255, 255, 0.18) 50%,
+    rgba(255, 255, 255, 0.18) 75%,
+    transparent 75%,
+    transparent
+  ), linear-gradient(90deg, #6366f1, #8b5cf6, #d946ef);
+  background-size: 28px 28px, 100% 100%;
+  animation: progress-stripes-move 0.9s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress-stripes { animation: none; }
+}

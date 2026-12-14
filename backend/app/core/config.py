@@ -74,6 +74,22 @@ class Settings(BaseSettings):
     RAG_VECTOR_BACKEND: str = "faiss"
     RAG_INDEX_PATH: str = "/app/data/faiss"
 
+    # RAG ingestion pipeline (LightRAG-style chunk -> embed -> entity/relation graph)
+    # Open-source ONNX embedding model served by fastembed (no torch, CPU friendly).
+    # Granite R2: Apache-2.0, 384-dim, 8192-token window, strong retrieval for its size.
+    EMBEDDING_MODEL: str = "ibm-granite/granite-embedding-small-english-r2"
+    EMBEDDING_CACHE_DIR: str = "/app/models/fastembed"
+    EMBEDDING_BATCH_SIZE: int = 32
+    RAG_CHUNK_TOKEN_SIZE: int = 800
+    RAG_CHUNK_OVERLAP_TOKENS: int = 120
+    RAG_MAX_UPLOAD_MB: int = 20
+    RAG_MAX_DOCUMENT_TOKENS: int = 400_000
+    # Use the active LLM (Settings > AI Models) for entity/relation extraction; the
+    # deterministic security-domain extractor is used when it is offline or fails.
+    RAG_LLM_EXTRACTION: bool = True
+    RAG_EXTRACTION_CONCURRENCY: int = 4
+    RAG_EXTRACTION_MAX_CHUNKS_LLM: int = 200
+
     # CORS
     CORS_ORIGINS: List[str] = [
         "http://localhost:5173",

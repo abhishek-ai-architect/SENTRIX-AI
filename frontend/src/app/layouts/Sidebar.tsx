@@ -1,5 +1,5 @@
 import React from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import {
   Activity,
   AlertOctagon,
@@ -10,6 +10,7 @@ import {
   FileText,
   Flame,
   LayoutDashboard,
+  Network,
   Library,
   Radio,
   Settings,
@@ -33,6 +34,7 @@ interface NavGroup {
 
 export const Sidebar: React.FC = () => {
   const { sidebarCollapsed, toggleSidebar } = useUiStore();
+  const { pathname } = useLocation();
 
   const navGroups: NavGroup[] = [
     {
@@ -49,6 +51,7 @@ export const Sidebar: React.FC = () => {
       items: [
         { name: 'SOC Assistant', path: '/assistant', icon: Bot },
         { name: 'Knowledge Base', path: '/knowledge', icon: Library },
+        { name: 'Knowledge Graph', path: '/knowledge/graph', icon: Network },
         { name: 'Agent Workflows', path: '/agents', icon: Workflow },
       ],
     },
@@ -60,6 +63,17 @@ export const Sidebar: React.FC = () => {
       ],
     },
   ];
+
+  // A nav item stays inactive when a more specific sibling owns the current
+  // route (for example /knowledge vs /knowledge/graph).
+  const allPaths = navGroups.flatMap((g) => g.items.map((i) => i.path));
+  const shadowedBySibling = (path: string, current: string) =>
+    allPaths.some(
+      (other) =>
+        other !== path &&
+        other.startsWith(`${path}/`) &&
+        (current === other || current.startsWith(`${other}/`)),
+    );
 
   return (
     <aside
@@ -115,7 +129,7 @@ export const Sidebar: React.FC = () => {
                       to={item.path}
                       className={({ isActive }) =>
                         `flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-all ${
-                          isActive
+                          isActive && !shadowedBySibling(item.path, pathname)
                             ? 'bg-indigo-600/20 text-indigo-400 border border-indigo-500/30'
                             : 'text-neutral-400 hover:text-white hover:bg-white/[0.04]'
                         } ${sidebarCollapsed ? 'justify-center px-0' : ''}`

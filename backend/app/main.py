@@ -27,13 +27,24 @@ async def lifespan(app: FastAPI):
     setup_logging(debug=settings.APP_DEBUG)
     logger.info(f"Starting {settings.APP_NAME} [Environment: {settings.APP_ENV}]")
 
-    # Pre-load vector store instance and index
+    # Warm the embedding model and load (or rebuild) the graph-augmented RAG index
     try:
-        from app.ai.vector_store import FAISSVectorStore
-        store = FAISSVectorStore.get_instance()
-        logger.info(f"RAG Vector Store initialized with {len(store.metadata)} indexed chunks.")
+        import asyncio
+        from app.core.database import AsyncSessionLocal
+        from app.rag.embeddings import EmbeddingModel
+        from app.rag.index import get_index, rebuild_from_db
+
+        model = await asyncio.to_thread(EmbeddingModel.get)
+        index = get_index()
+        if index.is_empty or index.embedding_model != model.model_name:
+            async with AsyncSessionLocal() as session:
+                index = await rebuild_from_db(session)
+        logger.info(
+            f"RAG index {index.version}: {len(index.chunks)} chunks, {len(index.entities)} entities, "
+            f"{len(index.relations)} relations (embeddings: {model.model_name})"
+        )
     except Exception as e:
-        logger.warning(f"RAG vector store initialization note: {e}")
+        logger.warning(f"RAG index initialization note: {e}")
 
     yield
 

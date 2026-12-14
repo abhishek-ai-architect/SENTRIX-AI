@@ -2,7 +2,7 @@
   <img src="docs/assets/logo.png" alt="SENTRIX AI — Neon Orbital Shield Emblem" width="180" />
   <h1>SENTRIX AI</h1>
   <p><strong>Autonomous AI-Augmented Security Operations Center (SOC)</strong></p>
-  <p><em>Enterprise-grade incident triage, multi-agent LangGraph investigations, FAISS vector RAG, real-time WebSocket distribution, and Apple-inspired dark graphite UI.</em></p>
+  <p><em>Enterprise-grade incident triage, multi-agent LangGraph investigations, graph-augmented RAG (LightRAG architecture), real-time WebSocket distribution, and Apple-inspired dark graphite UI.</em></p>
 
   <p>
     <a href="compose.yaml"><img src="https://img.shields.io/badge/Docker%20Compose-v2-blue?logo=docker" alt="Docker Compose" /></a>
@@ -18,7 +18,7 @@
 
 ## 1. Executive Summary
 
-SENTRIX AI provides real-time security telemetry monitoring, rule-based threat correlation, multi-agent AI investigations via LangGraph, and grounded cybersecurity knowledge retrieval (RAG) using FAISS.
+SENTRIX AI provides real-time security telemetry monitoring, rule-based threat correlation, multi-agent AI investigations via LangGraph, and grounded cybersecurity knowledge retrieval using a LightRAG-style knowledge graph plus vector search.
 
 > [!IMPORTANT]
 > **Simulated Environment Disclaimer**: SENTRIX AI is designed for cybersecurity operations training, simulation, and workflow orchestration. It does not interface with physical production enterprise endpoints or execute destructive network commands without authorized human oversight.
@@ -38,10 +38,14 @@ SENTRIX AI provides real-time security telemetry monitoring, rule-based threat c
     - `DNS Tunneling Data Exfiltration` (MITRE T1048)
 - **LangGraph Multi-Agent Workflows**:
   - **Triage Agent**: Evaluates incoming telemetry bursts, assesses false-positive probability, and assigns MITRE ATT&CK classifications.
-  - **Investigation Agent**: Queries embedded FAISS vector store, correlates event timelines, and produces ranked competing hypotheses.
+  - **Investigation Agent**: Retrieves graph-augmented knowledge (chunks + entities + relationships), correlates event timelines, and produces ranked competing hypotheses.
   - **Response Recommendation Agent**: Synthesizes NIST SP 800-61r2 containment, eradication, and recovery steps.
 - **Mandatory Human-in-the-Loop Review Gate**:
   - All automated mitigation plans require explicit human analyst authorization before being marked approved.
+- **Knowledge Upload & Graph RAG Pipeline (LightRAG architecture)**:
+  - Upload threat research, findings or playbooks as PDF, Word (.docx), .txt/.md or pasted text, with a live byte-level upload progress animation.
+  - After upload choose **Start training** or **Keep as draft**. Training chunks the text (structure-aware, sentence-aligned overlap), embeds it with the open-source **IBM Granite Embedding Small R2** model (local ONNX, no API calls), extracts entities and relationships into a knowledge graph, and publishes a dual-level index.
+  - Training status (`DRAFT` → `QUEUED` → `PROCESSING` → `INDEXED` / `FAILED`), stage, progress, chunk/entity/relation counts and embedding model are stored per document; a retrieval playground shows exactly what agents will retrieve (naive / local / global / hybrid / mix).
 - **Multi-Provider LLM Gateway (LiteLLM)**:
   - Configure **OpenRouter, Groq, OpenAI, NVIDIA NIM, Ollama** or the offline engine from **Settings > AI Models** (`/settings`).
   - Model browser filtered per provider with cost per 1M tokens, context window, capability tags (JSON, Tools, Reasoning, Vision, Long ctx, Fast), and curated free and low-cost picks.
@@ -66,6 +70,7 @@ SENTRIX AI provides real-time security telemetry monitoring, rule-based threat c
 - **TanStack Query v5** & **TanStack Table v8**
 - **Zustand** state stores
 - **Apache ECharts** (`echarts-for-react`)
+- **react-force-graph** 2D (canvas, `d3-force`) & 3D (three.js) for the knowledge graph
 
 ### Backend
 - **Python 3.12** & **FastAPI**
@@ -95,7 +100,7 @@ docker compose up --build -d
 Docker Compose will automatically:
 1. Start PostgreSQL 16 and Redis 7 and wait for healthy status.
 2. Run Alembic database migrations (`migrate` service).
-3. Idempotently bootstrap the initial administrator user and seed cybersecurity playbooks into FAISS (`bootstrap_admin` service).
+3. Idempotently bootstrap the initial administrator user and seed and train the curated MITRE/NIST playbooks through the RAG pipeline (`bootstrap_admin` service).
 4. Launch the FastAPI backend, Celery worker, Celery beat, and React frontend.
 5. Expose the unified reverse proxy at **`http://localhost:8080`** (or configured `${HTTP_PORT:-8080}`).
 
@@ -111,6 +116,18 @@ Sign in as an administrator, open **Settings > AI Models** (`http://localhost:80
 | Ollama | none (self-hosted) | `qwen3:8b` at `http://host.docker.internal:11434` |
 
 Keys can alternatively be supplied as environment variables (`OPENROUTER_API_KEY`, `GROQ_API_KEY`, `OPENAI_API_KEY`, `NVIDIA_NIM_API_KEY` with `AI_PROVIDER` / `AI_MODEL`). Settings saved in the UI take precedence. Set a dedicated `LLM_ENCRYPTION_KEY` in production.
+
+### Step 4 (Optional): Add Your Own Threat Knowledge
+1. Open **Knowledge Base** (`http://localhost:8080/knowledge`) and click **Add knowledge**.
+2. Drop a PDF / Word (.docx) / .txt / .md file (up to 20 MB) or paste text, give it a title and category, and click **Upload**.
+3. When the upload finishes, choose **Start training** (chunk, embed and build graph nodes; progress is shown live) or **Keep as draft** (stored only; train it later from its card).
+4. Use **Test retrieval** to confirm what the agents will retrieve. Only trained (`INDEXED`) documents are used by agents and the SOC Assistant.
+5. Open **Knowledge Graph** (`http://localhost:8080/knowledge/graph`, or **View in graph** on a trained document) to explore the extracted entities and relationships:
+   - Hover a node to light up its connections. Click it to see its relationships and the source text it came from. Right-click (or **Focus on its neighbourhood**) to isolate its 1-2 hop subgraph.
+   - Switch between **2D** and **3D**, choose a **Force**, **Clustered** or **Circular** layout, and tune repulsion, link length and centre pull in **Physics** (freeze, drag to pin, re-layout).
+   - **Show all nodes** (or Esc) returns to the complete graph. Filter by document or entity type, search, switch to the table view, or export a PNG.
+   - **Ask the graph**: type a question in the bar at the bottom of the canvas. The graph replays how the agent retrieves context: matched entities glow gold, traversed relationships carry gold particles, theme matches turn cyan, and the rest dims. The answer streams into the trace panel; click entity names or `[n]` citations to jump to them on the graph.
+   - Newly trained documents appear on an open graph page within ~15 s, without a reload.
 
 ### Default Administrator Credentials:
 - **URL**: `http://localhost:8080/login`
@@ -148,5 +165,5 @@ npm test
 - Detailed system architecture: [`architecture.md`](architecture.md)
 - Multi-agent specifications: [`agents.md`](agents.md)
 - Living document of done & verification log: [`DOCUMENT_OF_DONE.md`](DOCUMENT_OF_DONE.md)
-- Skill instruction packs: [`skills/`](skills/) (including [`sentrix-llm-providers`](skills/sentrix-llm-providers/SKILL.md))
+- Skill instruction packs: [`skills/`](skills/) (including [`sentrix-llm-providers`](skills/sentrix-llm-providers/SKILL.md) and [`sentrix-rag-pipeline`](skills/sentrix-rag-pipeline/SKILL.md))
 

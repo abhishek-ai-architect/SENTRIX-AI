@@ -52,6 +52,7 @@ playwright/.cache/
 *.sqlite3
 *.db
 /backend/data/
+/backend/models/
 /data/faiss/
 
 # Logs

@@ -29,8 +29,20 @@ ENV PATH=/root/.local/bin:$PATH
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONPATH=/app
 
-# Create data directories for FAISS vector index
+# Create data directories for the RAG index snapshot
 RUN mkdir -p /app/data/faiss
+
+# Bake the open-source embedding model (ONNX) and the tiktoken encoding into the image so
+# the RAG pipeline runs fully offline (no model download at runtime).
+ARG EMBEDDING_MODEL=ibm-granite/granite-embedding-small-english-r2
+ENV EMBEDDING_MODEL=${EMBEDDING_MODEL} \
+    EMBEDDING_CACHE_DIR=/app/models/fastembed \
+    TIKTOKEN_CACHE_DIR=/app/models/tiktoken \
+    HF_HUB_DISABLE_TELEMETRY=1
+RUN python -c "import os; from fastembed import TextEmbedding; \
+m = TextEmbedding(os.environ['EMBEDDING_MODEL'], cache_dir=os.environ['EMBEDDING_CACHE_DIR']); \
+print('embedding dim', len(next(iter(m.embed(['warmup']))))); \
+import tiktoken; tiktoken.get_encoding('cl100k_base')"
 
 # Copy application source code
 COPY alembic.ini .

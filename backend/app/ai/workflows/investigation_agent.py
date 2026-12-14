@@ -17,8 +17,10 @@ async def investigation_agent_node(state: InvestigationState) -> InvestigationSt
     ]
     rag_query = " ".join([p for p in query_parts if p]) or "cybersecurity incident containment"
 
-    # Query FAISS vector store
-    retrieved_chunks = vector_store.search(rag_query, top_k=3, threshold=0.15)
+    # Graph-augmented retrieval (LightRAG "mix": chunk vectors + entity/relation graph)
+    retrieval = vector_store.retrieve(rag_query, top_k=3, mode="mix", threshold=0.15)
+    retrieved_chunks = retrieval.chunks
+    graph_context = retrieval.context_block()
 
     system_prompt = (
         "You are the SENTRIX AI Investigation Agent in an enterprise SOC. "
@@ -32,6 +34,7 @@ async def investigation_agent_node(state: InvestigationState) -> InvestigationSt
         f"Incident: {state.get('incident_title')}\n"
         f"Triage Summary: {triage.get('triage_summary')}\n\n"
         f"Retrieved Defensive Knowledge & MITRE Reference:\n{rag_text}\n\n"
+        + (f"Knowledge Graph Context:\n{graph_context}\n\n" if graph_context else "") +
         "Generate investigative hypotheses and evidence synthesis."
     )
 

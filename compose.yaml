@@ -71,6 +71,7 @@ services:
       - INITIAL_ADMIN_EMAIL=${INITIAL_ADMIN_EMAIL:-admin@sentrix.local}
       - INITIAL_ADMIN_PASSWORD=${INITIAL_ADMIN_PASSWORD:-AdminSecurePassword2026!}
       - RAG_INDEX_PATH=/app/data/faiss
+      - RAG_LLM_EXTRACTION=false
     volumes:
       - faiss_data:/app/data/faiss
     depends_on:
@@ -105,6 +106,8 @@ services:
       - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       - LLM_ENCRYPTION_KEY=${LLM_ENCRYPTION_KEY:-}
       - RAG_INDEX_PATH=/app/data/faiss
+      - RAG_LLM_EXTRACTION=${RAG_LLM_EXTRACTION:-true}
+      - RAG_MAX_UPLOAD_MB=${RAG_MAX_UPLOAD_MB:-20}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
@@ -146,6 +149,7 @@ services:
       - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:-sentrix_super_secret_jwt_signing_key_replace_in_prod_at_least_32_chars}
       - LLM_ENCRYPTION_KEY=${LLM_ENCRYPTION_KEY:-}
+      - RAG_LLM_EXTRACTION=${RAG_LLM_EXTRACTION:-true}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

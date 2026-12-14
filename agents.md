@@ -20,7 +20,7 @@ Incoming Security Alert / Batch
               │ [Incident Created / Escalated]
               ▼
     ┌────────────────────┐      ┌─────────────────────────────┐
-    │Investigation Agent │<────>│ FAISS RAG Knowledge Base    │
+    │Investigation Agent │<────>│ Graph RAG Knowledge Base    │
     │  - Timeline Corr.  │      │ - MITRE Techniques          │
     │  - Evidence Gather │      │ - Curated Playbooks         │
     │  - Hypothesis Gen. │      │ - Threat Intel Feeds        │
@@ -67,7 +67,7 @@ Incoming Security Alert / Batch
 - **Purpose**: Deep-dive analysis of an active incident. Correlates multi-source telemetry, formulates competing hypotheses, and retrieves relevant defensive playbooks.
 - **Trigger**: Incident status enters `INVESTIGATING` or analyst clicks "Run AI Investigation".
 - **Tools**:
-  - `search_rag_knowledge`: Semantic query against FAISS vector store containing MITRE ATT&CK techniques, CVEs, and defensive playbooks.
+  - `search_rag_knowledge`: LightRAG-style `mix` retrieval over the knowledge base (chunk vectors + entity/relation knowledge graph) containing MITRE ATT&CK techniques, defensive playbooks and analyst-uploaded threat research and findings. Returns grounding chunks plus a compact `Entities` / `Relationships` context block that is added to the prompt.
   - `correlate_ip_reputation`: Checks simulated threat intelligence indicators for known adversary infrastructure.
   - `aggregate_event_timeline`: Builds an ordered forensic timeline of related events within the target time window.
 - **Output Schema**:
@@ -166,5 +166,8 @@ Prices are USD per 1M input/output tokens. For agent workloads, prefer models ta
 The provider-qualified model label (for example `openrouter/google/gemma-4-31b-it:free`) is persisted on `agent_runs.model_used` and `chat_messages.model` for auditability.
 
 ### Fallback & Offline Resilience
-When no provider is active (or no API key is available), or a provider call fails (unreachable, key rejected, model missing, timeout, non-JSON output), SENTRIX AI falls back to its deterministic rule-based heuristic engine. That engine executes the full graph, extracts matching FAISS knowledge vectors, and produces grounded, schema-valid triage, investigation and response results without failing. A 60-second circuit breaker skips a provider after a hard failure, so the remaining agent nodes fall back immediately, and a 6-second connect timeout bounds the cost of an unreachable endpoint.
+When no provider is active (or no API key is available), or a provider call fails (unreachable, key rejected, model missing, timeout, non-JSON output), SENTRIX AI falls back to its deterministic rule-based heuristic engine. That engine executes the full graph, retrieves matching knowledge-graph chunks, and produces grounded, schema-valid triage, investigation and response results without failing. A 60-second circuit breaker skips a provider after a hard failure, so the remaining agent nodes fall back immediately, and a 6-second connect timeout bounds the cost of an unreachable endpoint.
 
+
+### Knowledge Retrieval (Graph RAG)
+Agents and the SOC Assistant ground their prompts through `app.rag.retriever.retrieve(query, mode="mix")` (via the `FAISSVectorStore` compatibility facade). Only documents with `status = INDEXED` are retrievable: uploads saved as drafts are invisible to agents until an analyst starts training. Retrieval makes no LLM call (exact identifier matching + the local Granite embedding model), so it adds ~10 ms per agent node and works fully offline. Citations (`rag_context`, `chat_messages.citations`) reference the source document IDs and titles. See `architecture.md` section 10 and `skills/sentrix-rag-pipeline/SKILL.md`.

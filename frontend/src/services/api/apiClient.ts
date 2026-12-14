@@ -4,7 +4,17 @@ import {
   ChatSession,
   DashboardMetrics,
   Incident,
+  GraphAskEvent,
+  GraphEntityDetail,
+  GraphExplorerData,
+  KnowledgeChunk,
   KnowledgeDocument,
+  KnowledgeGraph,
+  KnowledgeStats,
+  KnowledgeTrainResult,
+  KnowledgeUploadResult,
+  RetrievalMode,
+  RetrieveResult,
   LlmLiveModelsResponse,
   LlmProvidersResponse,
   LlmSaveTestResult,
@@ -15,7 +25,7 @@ import {
   User
 } from '@/types';
 
-class ApiError extends Error {
+export class ApiError extends Error {
   code: string;
   status: number;
   constructor(message: string, status: number, code: string = 'ERROR') {
@@ -245,13 +255,133 @@ class ApiClient {
   }
 
   // --- Knowledge & RAG ---
-  async getKnowledgeDocs(category?: string): Promise<KnowledgeDocument[]> {
-    const query = category ? `?category=${category}` : '';
+  async getKnowledgeDocs(category?: string, status?: string): Promise<KnowledgeDocument[]> {
+    const params = new URLSearchParams();
+    if (category) params.set('category', category);
+    if (status) params.set('status', status);
+    const query = params.toString() ? `?${params.toString()}` : '';
     return this.request<KnowledgeDocument[]>(`/knowledge${query}`);
   }
 
   async getKnowledgeDoc(docId: string): Promise<KnowledgeDocument> {
-    return this.request<KnowledgeDocument>(`/knowledge/${docId}`);
+    return this.request<KnowledgeDocument>(`/knowledge/${encodeURIComponent(docId)}`);
+  }
+
+  async getKnowledgeStats(): Promise<KnowledgeStats> {
+    return this.request<KnowledgeStats>('/knowledge/stats');
+  }
+
+  async getKnowledgeChunks(docId: string): Promise<KnowledgeChunk[]> {
+    return this.request<KnowledgeChunk[]>(`/knowledge/${encodeURIComponent(docId)}/chunks`);
+  }
+
+  async getKnowledgeGraph(docId: string): Promise<KnowledgeGraph> {
+    return this.request<KnowledgeGraph>(`/knowledge/${encodeURIComponent(docId)}/graph`);
+  }
+
+  async trainKnowledgeDocument(docId: string): Promise<KnowledgeTrainResult> {
+    return this.request<KnowledgeTrainResult>(`/knowledge/${encodeURIComponent(docId)}/train`, {
+      method: 'POST',
+    });
+  }
+
+  async deleteKnowledgeDocument(docId: string): Promise<void> {
+    await this.request(`/knowledge/${encodeURIComponent(docId)}`, { method: 'DELETE' });
+  }
+
+  async retrieveKnowledge(query: string, mode: RetrievalMode = 'mix', topK = 5): Promise<RetrieveResult> {
+    return this.request<RetrieveResult>('/knowledge/retrieve', {
+      method: 'POST',
+      body: JSON.stringify({ query, mode, top_k: topK }),
+    });
+  }
+
+  async exploreKnowledgeGraph(params: {
+    documentId?: string;
+    types?: string[];
+    q?: string;
+    limit?: number;
+    focus?: string;
+    depth?: number;
+  }): Promise<GraphExplorerData> {
+    const qs = new URLSearchParams();
+    if (params.documentId) qs.set('document_id', params.documentId);
+    if (params.types?.length) qs.set('types', params.types.join(','));
+    if (params.q) qs.set('q', params.q);
+    if (params.limit) qs.set('limit', String(params.limit));
+    if (params.focus) qs.set('focus', params.focus);
+    if (params.depth) qs.set('depth', String(params.depth));
+    return this.request<GraphExplorerData>(`/knowledge/graph/explore?${qs.toString()}`);
+  }
+
+  async getGraphEntity(entityId: string): Promise<GraphEntityDetail> {
+    return this.request<GraphEntityDetail>(`/knowledge/graph/entity/${encodeURIComponent(entityId)}`);
+  }
+
+  /**
+   * Ask the knowledge graph. The server streams NDJSON events (retrieval trace, then the answer);
+   * each parsed event is handed to `onEvent` as it arrives. Retries once after a token refresh on 401.
+   */
+  async askKnowledgeGraph(
+    query: string,
+    mode: RetrievalMode,
+    onEvent: (event: GraphAskEvent) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const send = () => {
+      const headers = new Headers({ 'Content-Type': 'application/json', Accept: 'application/x-ndjson' });
+      if (this.accessToken) headers.set('Authorization', `Bearer ${this.accessToken}`);
+      return fetch(`${this.baseUrl}/knowledge/graph/ask`, {
+        method: 'POST',
+        headers,
+        credentials: 'include',
+        body: JSON.stringify({ query, mode }),
+        signal,
+      });
+    };
+    let response = await send();
+    if (response.status === 401) {
+      await this.refreshSession().catch(() => {
+        window.dispatchEvent(new CustomEvent('sentrix:auth_expired'));
+        throw new ApiError('Session expired. Please log in again.', 401, 'UNAUTHORIZED');
+      });
+      response = await send();
+    }
+    if (!response.ok || !response.body) {
+      let detail = response.statusText || 'Graph query failed';
+      try {
+        const data = await response.json();
+        detail = data?.error?.message || (typeof data?.detail === 'string' ? data.detail : detail);
+      } catch {
+        /* keep statusText */
+      }
+      throw new ApiError(detail, response.status, 'ERROR');
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    const flush = (line: string) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      try {
+        onEvent(JSON.parse(trimmed) as GraphAskEvent);
+      } catch {
+        /* ignore a malformed line rather than abort the whole trace */
+      }
+    };
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let nl = buffer.indexOf('\n');
+      while (nl >= 0) {
+        flush(buffer.slice(0, nl));
+        buffer = buffer.slice(nl + 1);
+        nl = buffer.indexOf('\n');
+      }
+    }
+    flush(buffer + decoder.decode());
   }
 
   async searchKnowledge(query: string, topK: number = 4) {
@@ -259,6 +389,66 @@ class ApiClient {
       method: 'POST',
       body: JSON.stringify({ query, top_k: topK }),
     });
+  }
+
+  /**
+   * Multipart upload with real byte-level progress (fetch() cannot report upload progress,
+   * so this uses XMLHttpRequest). Retries once after a silent token refresh on 401.
+   */
+  uploadKnowledgeDocument(
+    form: FormData,
+    onProgress?: (loaded: number, total: number) => void,
+    signal?: AbortSignal
+  ): Promise<KnowledgeUploadResult> {
+    const send = (token: string | null) =>
+      new Promise<{ status: number; body: any }>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', `${this.baseUrl}/knowledge/upload`);
+        xhr.withCredentials = true;
+        if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+        xhr.upload.onprogress = (e) => {
+          if (e.lengthComputable && onProgress) onProgress(e.loaded, e.total);
+        };
+        xhr.onload = () => {
+          let body: any = null;
+          try {
+            body = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+          } catch {
+            body = null;
+          }
+          resolve({ status: xhr.status, body });
+        };
+        xhr.onerror = () => reject(new ApiError('Network error during upload', 0, 'NETWORK_ERROR'));
+        xhr.onabort = () => reject(new ApiError('Upload cancelled', 0, 'ABORTED'));
+        signal?.addEventListener('abort', () => xhr.abort());
+        xhr.send(form);
+      });
+
+    return (async () => {
+      let res = await send(this.accessToken);
+      if (res.status === 401) {
+        const refreshRes = await fetch(`${this.baseUrl}/auth/refresh`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+        });
+        if (!refreshRes.ok) {
+          this.accessToken = null;
+          window.dispatchEvent(new CustomEvent('sentrix:auth_expired'));
+          throw new ApiError('Session expired. Please log in again.', 401, 'UNAUTHORIZED');
+        }
+        this.accessToken = (await refreshRes.json()).access_token;
+        res = await send(this.accessToken);
+      }
+      if (res.status < 200 || res.status >= 300) {
+        const message =
+          res.body?.error?.message ||
+          (Array.isArray(res.body?.detail) ? res.body.detail[0]?.msg : res.body?.detail) ||
+          (res.status === 413 ? 'File is too large' : 'Upload failed');
+        throw new ApiError(message, res.status, res.body?.error?.code || 'ERROR');
+      }
+      return res.body as KnowledgeUploadResult;
+    })();
   }
 
   // --- Assistant Chat ---
