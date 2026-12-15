@@ -13,6 +13,8 @@ class ChatMessageResponse(BaseModel):
     content: str
     citations: Optional[List[Dict[str, Any]]]
     model: Optional[str]
+    blocks: Optional[List[Dict[str, Any]]] = None
+    meta: Optional[Dict[str, Any]] = None
     created_at: datetime
 
 
@@ -34,4 +36,7 @@ class CreateSessionRequest(BaseModel):
 class SendMessageRequest(BaseModel):
     content: str = Field(..., min_length=1, max_length=4000)
     incident_id: Optional[str] = None
+    # Answers to a question block in an earlier assistant message: {question_id: value}
+    answers: Optional[Dict[str, Any]] = None
+    reply_to: Optional[str] = None
 

@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Trash2,
   XCircle,
+  Sparkles,
   Zap,
 } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -72,6 +73,7 @@ const providerIcon = (id: string) => {
   if (id === 'mock') return Cpu;
   if (id === 'ollama') return Server;
   if (id === 'groq') return Zap;
+  if (id === 'deepseek') return Sparkles;
   return Bot;
 };
 
@@ -382,7 +384,14 @@ export const AiModelSettingsPage: React.FC = () => {
                 className="w-full bg-[#181D29] border border-white/[0.08] text-xs text-neutral-200 font-mono rounded-lg p-2.5 focus:outline-none focus:border-indigo-500 disabled:opacity-50"
               />
               <p className="text-[11px] text-neutral-500 mt-1">
-                From inside Docker, use <code className="font-mono">host.docker.internal</code> to reach Ollama on the host.
+                {provider.id === 'deepseek' ? (
+                  <>
+                    Official API: <code className="font-mono">https://api.deepseek.com</code>. For another OpenAI-compatible host, enter its base URL, the part before{' '}
+                    <code className="font-mono">/chat/completions</code> (for example <code className="font-mono">https://host.example/api/v1</code>).
+                  </>
+                ) : (
+                  <>From inside Docker, use <code className="font-mono">host.docker.internal</code> to reach Ollama on the host.</>
+                )}
               </p>
             </div>
           )}

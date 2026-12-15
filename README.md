@@ -87,7 +87,7 @@ Click any line to see which learned pattern flagged it, which document it was le
   - One-click **Save & Test**: sends a live probe completion, then saves and activates only on success, reporting latency and the masked key.
   - Automatic fallback to the offline heuristic engine, with a circuit breaker, if a provider fails.
 - **Data Management**:
-  - Administrators can **Delete all** records on Knowledge Base, Security Events, Incidents and Agent Workflows. A typed `DELETE ALL` confirmation is required, each wipe runs in one database transaction, and it is recorded in the audit log.
+  - Administrators can **Delete all** records on Knowledge Base, Security Events and Incidents (which also removes their agent runs). A typed `DELETE ALL` confirmation is required, each wipe runs in one database transaction, and it is recorded in the audit log.
 - **Interactive SOC AI Assistant**:
   - Conversational investigation chat with grounded citations linked directly to indexed NIST playbooks and MITRE guidance.
 - **Enterprise Design System**:

@@ -1,0 +1,414 @@
+{
+  "version": 1,
+  "threats": [
+    {
+      "key": "SQL_INJECTION",
+      "name": "SQL injection",
+      "kind": "ATTACK",
+      "category": "INITIAL_ACCESS",
+      "mitre_technique": "T1190",
+      "severity": "CRITICAL",
+      "event_type": "SQL_INJECTION",
+      "description": "SQL fragments are injected into request parameters to change the query the application runs, to read data or bypass checks.",
+      "triggers": [
+        "sql[\\s-]*injection|\\bsqli\\b|union\\s+select|sqlmap|or\\s+1\\s*=\\s*1"
+      ],
+      "signatures": [
+        {
+          "name": "SQL UNION-based injection",
+          "pattern": "\\bunion(?:\\s+|\\s*/\\*[^*]*\\*/\\s*)(?:all\\s+)?select\\b",
+          "field": "query"
+        },
+        {
+          "name": "SQL tautology (OR 1=1)",
+          "pattern": "'\\s*or\\s*'?\\d+'?\\s*=\\s*'?\\d+|'\\s*or\\s*'[^']*'\\s*=\\s*'",
+          "field": "query"
+        },
+        {
+          "name": "SQL time-based blind injection",
+          "pattern": "\\b(?:sleep|pg_sleep|benchmark|waitfor\\s+delay)\\s*\\(",
+          "field": "query"
+        },
+        {
+          "name": "SQL comment / stacked query",
+          "pattern": "(?:'|;)\\s*(?:--|#|/\\*)|;\\s*(?:drop|insert|update|delete)\\s",
+          "field": "query"
+        },
+        {
+          "name": "SQL injection tool user agent",
+          "pattern": "\\bsqlmap\\b|\\bhavij\\b",
+          "field": "user_agent"
+        }
+      ],
+      "threshold": null,
+      "watch": [
+        "Check whether any injected request returned 200 with an unusually large response or a 500 with a database error (possible successful extraction).",
+        "Pivot on the source IP across all endpoints: injection probes usually follow a crawl.",
+        "Review database audit logs for queries matching the injected fragments."
+      ],
+      "procedure": [
+        "Crawl the application to find parameters that reach the database",
+        "Send tautologies (' OR '1'='1) and comment sequences to test for injection",
+        "Use UNION SELECT or time-based payloads (SLEEP) to extract data",
+        "Automate with tools such as sqlmap"
+      ],
+      "observables": {}
+    },
+    {
+      "key": "XSS",
+      "name": "Cross-site scripting",
+      "kind": "ATTACK",
+      "category": "INITIAL_ACCESS",
+      "mitre_technique": "T1189",
+      "severity": "HIGH",
+      "event_type": "WEB_EXPLOIT",
+      "description": "Script content is injected into fields that the application reflects or stores, so it runs in other users' browsers.",
+      "triggers": [
+        "cross[\\s-]*site\\s+scripting|\\bxss\\b|<script|javascript:"
+      ],
+      "signatures": [
+        {
+          "name": "Script tag injection",
+          "pattern": "<\\s*script\\b|<\\s*/\\s*script\\s*>",
+          "field": "query"
+        },
+        {
+          "name": "JavaScript URI injection",
+          "pattern": "javascript\\s*:",
+          "field": "query"
+        },
+        {
+          "name": "HTML event-handler injection",
+          "pattern": "\\bon(?:error|load|mouseover|focus)\\s*=",
+          "field": "query"
+        }
+      ],
+      "threshold": null,
+      "watch": [
+        "Check whether the payload was stored (POST to a review or comment endpoint) rather than only reflected.",
+        "Look for follow-up requests from victim browsers to attacker-controlled hosts."
+      ],
+      "procedure": [
+        "Find search, comment or review fields that echo input",
+        "Inject <script> tags, javascript: URIs or onerror= handlers",
+        "Store the payload where victims will load it"
+      ],
+      "observables": {}
+    },
+    {
+      "key": "PATH_TRAVERSAL",
+      "name": "Path traversal",
+      "kind": "ATTACK",
+      "category": "INITIAL_ACCESS",
+      "mitre_technique": "T1190",
+      "severity": "HIGH",
+      "event_type": "WEB_EXPLOIT",
+      "description": "../ sequences in file parameters escape the intended directory to read system or application files.",
+      "triggers": [
+        "path\\s+traversal|directory\\s+traversal|\\.\\./|/etc/passwd|local\\s+file\\s+inclusion|\\blfi\\b"
+      ],
+      "signatures": [
+        {
+          "name": "Directory traversal sequence",
+          "pattern": "(?:\\.\\.[/\\\\]){2,}|\\.{4}//",
+          "field": "any"
+        },
+        {
+          "name": "Sensitive file access attempt",
+          "pattern": "/etc/(?:passwd|shadow)|win\\.ini|boot\\.ini|/\\.env\\b",
+          "field": "any"
+        }
+      ],
+      "threshold": null,
+      "watch": [
+        "Confirm the response status: a 200 on a traversal request means a file was probably disclosed.",
+        "Rotate any secrets stored in files the attacker requested (.env, config files)."
+      ],
+      "procedure": [
+        "Find download or include parameters that take file names",
+        "Send ../ sequences, encoded variants and absolute paths",
+        "Target /etc/passwd, win.ini and .env files"
+      ],
+      "observables": {}
+    },
+    {
+      "key": "CREDENTIAL_STUFFING",
+      "name": "Brute force / credential stuffing",
+      "kind": "ATTACK",
+      "category": "CREDENTIAL_ACCESS",
+      "mitre_technique": "T1110.004",
+      "severity": "HIGH",
+      "event_type": "AUTH_FAILURE",
+      "description": "Leaked or guessed credentials are tried at scale against login endpoints until one works.",
+      "triggers": [
+        "brute[\\s-]*force|credential\\s+stuffing|password\\s+spray|failed\\s+(?:login|logon|authentication)|t1110"
+      ],
+      "signatures": [
+        {
+          "name": "Failed password (sshd)",
+          "pattern": "failed password for|authentication failure",
+          "field": "message"
+        },
+        {
+          "name": "Failed logon (Windows 4625)",
+          "pattern": "\\b(?:event\\s*id|eventid)\\D{0,3}4625\\b",
+          "field": "message"
+        }
+      ],
+      "threshold": {
+        "name": "Failed logins from one source",
+        "pattern": "^(?:401|429) (?:\\w+ )?\\S*(?:login|signin|logon|auth)",
+        "field": "request",
+        "count": 5,
+        "window": 60
+      },
+      "watch": [
+        "Look for a successful login from the same source after a streak of failures: that is a likely compromised account.",
+        "Count distinct usernames per source IP: many usernames means stuffing, one username means guessing.",
+        "Check whether the source rotates IPs within the same ASN or proxy network."
+      ],
+      "procedure": [
+        "Load a list of leaked usernames and passwords",
+        "Spread login attempts over rotating addresses to avoid lockout",
+        "Continue after rate limiting",
+        "Use the account once a login succeeds"
+      ],
+      "observables": {}
+    },
+    {
+      "key": "WEB_SCANNER",
+      "name": "Vulnerability scanning",
+      "kind": "ATTACK",
+      "category": "RECONNAISSANCE",
+      "mitre_technique": "T1595.003",
+      "severity": "MEDIUM",
+      "event_type": "RECON",
+      "description": "Automated tools probe well-known sensitive paths and fingerprint the application.",
+      "triggers": [
+        "vulnerability\\s+scan|web\\s+(?:application\\s+)?scan|\\bnikto\\b|\\bnuclei\\b|dirbuster|gobuster|wpscan|acunetix|forced\\s+browsing|t1595"
+      ],
+      "signatures": [
+        {
+          "name": "Known scanner user agent",
+          "pattern": "\\b(?:nikto|nuclei|nmap|masscan|zgrab|dirbuster|gobuster|wpscan|acunetix|nessus)\\b",
+          "field": "user_agent"
+        },
+        {
+          "name": "Probe for admin or secret paths",
+          "pattern": "^/(?:\\.env|\\.git/|wp-login\\.php|phpmyadmin|server-status|actuator)",
+          "field": "path"
+        }
+      ],
+      "threshold": {
+        "name": "Many 404s from one source",
+        "pattern": "\\b404\\b",
+        "field": "status",
+        "count": 8,
+        "window": 30
+      },
+      "watch": [
+        "A scan is a precursor: watch the same source for exploitation attempts on any path that returned 200.",
+        "Check whether the scanner found exposed files (.env, .git) and rotate anything they contain."
+      ],
+      "procedure": [
+        "Run a scanner such as Nikto or Nuclei against the site",
+        "Request admin consoles, backups, .env and .git files",
+        "Note which paths return 200 for later exploitation"
+      ],
+      "observables": {}
+    },
+    {
+      "key": "NETWORK_SCAN",
+      "name": "Network port scanning",
+      "kind": "ATTACK",
+      "category": "DISCOVERY",
+      "mitre_technique": "T1046",
+      "severity": "MEDIUM",
+      "event_type": "PORT_SCAN",
+      "description": "Hosts and ports are probed to map exposed network services.",
+      "triggers": [
+        "port\\s+scan|\\bnmap\\b|masscan|\\bsyn\\b.{0,20}(?:scan|stealth)|network\\s+service\\s+discovery|t1046"
+      ],
+      "signatures": [
+        {
+          "name": "TCP SYN / port probe",
+          "pattern": "\\bsyn\\b.{0,40}\\b(?:scan|probe|sweep)|\\bport\\s+(?:scan|probe|sweep)",
+          "field": "message"
+        },
+        {
+          "name": "Scan type recorded by sensor",
+          "pattern": "\\bscan_type\\b|\\bsyn_stealth\\b",
+          "field": "message"
+        }
+      ],
+      "threshold": null,
+      "watch": [
+        "Count distinct destination hosts and ports per source: a horizontal sweep hits many hosts on few ports, a vertical scan many ports on one host.",
+        "Check whether any probed service answered and was then accessed from the same source."
+      ],
+      "procedure": [
+        "Sweep a subnet with TCP SYN probes",
+        "Record which ports answer",
+        "Fingerprint the services found"
+      ],
+      "observables": {}
+    },
+    {
+      "key": "PRIVILEGE_ESCALATION",
+      "name": "Privilege escalation",
+      "kind": "ATTACK",
+      "category": "PRIVILEGE_ESCALATION",
+      "mitre_technique": "T1068",
+      "severity": "CRITICAL",
+      "event_type": "PRIVILEGE_ESCALATION",
+      "description": "A local user exploits a vulnerable setuid binary (for example sudo, CVE-2021-3156) to gain root.",
+      "triggers": [
+        "privilege\\s+escalation|\\bsudo\\b|setuid|cve-2021-3156|baron\\s+samedit|t1068|root\\s+elevation"
+      ],
+      "signatures": [
+        {
+          "name": "Sudo heap-overflow exploit (Baron Samedit)",
+          "pattern": "cve-2021-3156|baron\\s+samedit|sudo(?:edit)?\\W{1,10}-s\\W",
+          "field": "message"
+        },
+        {
+          "name": "Unexpected root effective UID",
+          "pattern": "\\\"euid\\\":\\s*0\\b",
+          "field": "message"
+        }
+      ],
+      "threshold": null,
+      "watch": [
+        "Compare the process's original and effective user IDs: a non-root user ending up with euid 0 outside sudo policy is an escalation.",
+        "Check the host's sudo version against CVE-2021-3156 and look for new SUID binaries or cron entries created afterwards."
+      ],
+      "procedure": [
+        "Gain a foothold as an unprivileged user",
+        "Run the exploit against the vulnerable binary",
+        "Obtain an effective UID of 0 and persist"
+      ],
+      "observables": {}
+    },
+    {
+      "key": "BOT_SCRAPING",
+      "name": "Automated scraping",
+      "kind": "ATTACK",
+      "category": "COLLECTION",
+      "mitre_technique": "T1119",
+      "severity": "LOW",
+      "event_type": "WEB_SCRAPING",
+      "description": "Automated clients crawl the catalogue far faster than people do, to harvest content or prices.",
+      "triggers": [
+        "scrap(?:ing|er)|\\bbot(?:s|net)?\\b|crawler|automated\\s+collection"
+      ],
+      "signatures": [
+        {
+          "name": "Scripted HTTP client user agent",
+          "pattern": "python-requests|\\bcurl/|go-http-client|scrapy|httpclient|wget/",
+          "field": "user_agent"
+        }
+      ],
+      "threshold": {
+        "name": "High request rate from one source",
+        "pattern": ".",
+        "field": "any",
+        "count": 40,
+        "window": 10
+      },
+      "watch": [
+        "Compare the source's request rate and path coverage with normal shoppers; scrapers walk catalogues sequentially."
+      ],
+      "procedure": [
+        "Walk product pages sequentially from one or a few clients",
+        "Keep going until throttled with 429",
+        "Rotate user agents to look like browsers"
+      ],
+      "observables": {}
+    },
+    {
+      "key": "C2_BEACON",
+      "name": "Command-and-control beaconing",
+      "kind": "ATTACK",
+      "category": "COMMAND_AND_CONTROL",
+      "mitre_technique": "T1071.001",
+      "severity": "CRITICAL",
+      "event_type": "C2_BEACON",
+      "description": "Malware on a compromised host checks in with attacker infrastructure at regular intervals.",
+      "triggers": [
+        "beacon|command[\\s-]*and[\\s-]*control|\\bc2\\b|t1071"
+      ],
+      "signatures": [
+        {
+          "name": "Beacon-like check-in path",
+          "pattern": "/(?:beacon|gate\\.php|submit\\.php|check-?in|heartbeat)\\b",
+          "field": "path"
+        },
+        {
+          "name": "C2 heartbeat or beacon reported by sensor",
+          "pattern": "\\bc2\\b.{0,40}\\b(?:heartbeat|beacon)|\\bbeacon_interval",
+          "field": "message"
+        }
+      ],
+      "threshold": null,
+      "watch": [
+        "Look for fixed or jittered periodic outbound requests from one host to the same destination.",
+        "Compare the TLS client fingerprint (JA3) with the organisation's standard browsers."
+      ],
+      "procedure": [
+        "Install malware on an internal endpoint",
+        "Beacon to the C2 server at a fixed interval with jitter",
+        "Receive tasks and exfiltrate over the same channel"
+      ],
+      "observables": {}
+    },
+    {
+      "key": "EXFILTRATION",
+      "name": "Data exfiltration",
+      "kind": "ATTACK",
+      "category": "EXFILTRATION",
+      "mitre_technique": "T1048",
+      "severity": "CRITICAL",
+      "event_type": "DATA_EXFILTRATION",
+      "description": "Data is moved out of the network over a covert channel such as DNS TXT queries.",
+      "triggers": [
+        "exfiltrat|data\\s+theft|t1048|t1041"
+      ],
+      "signatures": [
+        {
+          "name": "DNS tunnelling (TXT query volume)",
+          "pattern": "\\bdns\\b.{0,40}\\b(?:txt|tunnel)|\\\"record_type\\\":\\s*\\\"txt\\\"",
+          "field": "message"
+        }
+      ],
+      "threshold": null,
+      "watch": [
+        "Compare outbound volume per host with its 30-day baseline; exfiltration shows as a sustained outlier."
+      ],
+      "procedure": [
+        "Collect and encode data on a compromised host",
+        "Send it in many DNS TXT queries to an attacker domain",
+        "Reassemble it on the attacker's name server"
+      ],
+      "observables": {}
+    },
+    {
+      "key": "UPSTREAM_OUTAGE",
+      "name": "Upstream outage",
+      "kind": "OPERATIONAL",
+      "category": "IMPACT",
+      "mitre_technique": null,
+      "severity": "HIGH",
+      "event_type": "SERVICE_DEGRADATION",
+      "description": "Checkout and payment dependencies degrade: rising latency and 502 / 503 / 504 responses. Not an attack: detections should stay quiet.",
+      "triggers": [],
+      "signatures": [],
+      "threshold": null,
+      "watch": [],
+      "procedure": [
+        "A dependency (payment provider, database) slows down or fails",
+        "Customer requests time out or return 5xx"
+      ],
+      "observables": {}
+    }
+  ]
+}

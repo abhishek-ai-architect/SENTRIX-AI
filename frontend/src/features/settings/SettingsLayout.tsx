@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
-import { Bot, Key, Lock, Palette, Shield, User as UserIcon } from 'lucide-react';
+import { Bot, Key, Lock, Mail, Palette, Shield, User as UserIcon } from 'lucide-react';
 
 export const SettingsLayout: React.FC = () => {
   const tabs = [
@@ -8,6 +8,7 @@ export const SettingsLayout: React.FC = () => {
     { name: 'Security & Sessions', path: '/settings/security', icon: Lock },
     { name: 'User Profile', path: '/settings/profile', icon: UserIcon },
     { name: 'Appearance & UI', path: '/settings/appearance', icon: Palette },
+    { name: 'Email Notifications', path: '/settings/email', icon: Mail },
   ];
 
   return (
@@ -19,7 +20,7 @@ export const SettingsLayout: React.FC = () => {
           <h2 className="text-lg font-bold text-white">Platform Settings & Configuration</h2>
         </div>
         <p className="text-xs text-neutral-400 mt-0.5">
-          Manage AI inference providers, session policies, cryptographic keys, and visual preferences.
+          Manage AI inference providers, session policies, email notifications, and visual preferences.
         </p>
       </div>
 

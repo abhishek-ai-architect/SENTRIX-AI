@@ -49,6 +49,7 @@ TEST_USER_PROMPT = "Connection test. Reply with exactly one word."
 _LIVE_EXCLUDE = {
     "groq": ("whisper", "tts", "guard", "playai", "orpheus", "distil"),
     "openai": ("audio", "realtime", "transcribe", "tts", "image", "search", "embedding", "moderation", "dall-e", "whisper", "davinci", "babbage", "sora"),
+    "deepseek": ("embed", "rerank", "whisper", "tts", "image", "audio", "moderation", "guard"),
     "nvidia_nim": ("embed", "safety", "guard", "clip", "detector", "retriever", "pii", "translate", "calibration", "decider", "starcoder"),
 }
 
@@ -338,6 +339,13 @@ class LLMConfigService:
                     resp = await client.get("https://api.openai.com/v1/models", headers=headers)
                 elif provider.id == "nvidia_nim":
                     resp = await client.get("https://integrate.api.nvidia.com/v1/models", headers=headers)
+                elif provider.id == "deepseek":
+                    base = (
+                        _validate_base_url(base_url)
+                        or (existing.base_url if existing else None)
+                        or provider.default_base_url
+                    )
+                    resp = await client.get(f"{base}/models", headers=headers)
                 elif provider.id == "ollama":
                     base = (
                         _validate_base_url(base_url)
@@ -446,6 +454,10 @@ class LLMConfigService:
                     description=f"Owned by {m.get('owned_by')}" if m.get("owned_by") else "",
                     source="live",
                 )))
+
+        if provider.id == "deepseek" and any("deepseek" in m.id.lower() for m in models):
+            # a multi-vendor host lists everything it serves: keep only the DeepSeek models
+            models = [m for m in models if "deepseek" in m.id.lower()]
 
         tier_rank = {"free": 0, "budget": 1, "standard": 2, "premium": 3}
         models.sort(key=lambda x: (

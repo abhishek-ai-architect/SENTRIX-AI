@@ -7,6 +7,14 @@ import {
   GraphAskEvent,
   WebLogRecord,
   WebLogScenario,
+  EmulationDetail,
+  EmulationRunResult,
+  EmulationSdk,
+  EmulationSummary,
+  EmulationSurface,
+  ThreatDetail,
+  ThreatPipelineRun,
+  ThreatSummary,
   WebLogStats,
   WebLogStatus,
   WebLogStreamEvent,
@@ -17,6 +25,7 @@ import {
   KnowledgeGraph,
   KnowledgeStats,
   KnowledgeTrainResult,
+  KnowledgeStopResult,
   KnowledgeUploadResult,
   KnowledgeWipeResult,
   LearningSummary,
@@ -30,6 +39,15 @@ import {
   LlmSaveTestResult,
   PaginatedResult,
   Report,
+  ReportFilters,
+  ReportPage,
+  EmailSettingsView,
+  EmailSettingsInput,
+  EmailTestResult,
+  EmailDelivery,
+  EmailPreview,
+  NotificationActivity,
+  NotificationRules,
   SecurityEvent,
   SimulatorScenario,
   SimulatorStatus,
@@ -300,6 +318,11 @@ class ApiClient {
     });
   }
 
+  /** Stop a training (document pipeline or its emulation build) and roll back everything it did. */
+  async stopKnowledgeTraining(docId: string): Promise<KnowledgeStopResult> {
+    return this.request<KnowledgeStopResult>(`/knowledge/${encodeURIComponent(docId)}/stop`, { method: 'POST' });
+  }
+
   async deleteKnowledgeDocument(docId: string): Promise<void> {
     await this.request(`/knowledge/${encodeURIComponent(docId)}`, { method: 'DELETE' });
   }
@@ -321,6 +344,70 @@ class ApiClient {
     return this.request<KnowledgeWipeResult>(`/knowledge?confirm=${encodeURIComponent('DELETE ALL')}`, {
       method: 'DELETE',
     });
+  }
+
+  // --- Threat Emulation Lab ---
+  getThreats(): Promise<ThreatSummary[]> {
+    return this.request<ThreatSummary[]>('/threats');
+  }
+
+  getThreat(id: string): Promise<ThreatDetail> {
+    return this.request<ThreatDetail>(`/threats/${encodeURIComponent(id)}`);
+  }
+
+  getPipelineRuns(params: { document_id?: string; threat_id?: string; status?: string; limit?: number } = {}): Promise<ThreatPipelineRun[]> {
+    const query = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, String(v)])
+    ).toString();
+    return this.request<ThreatPipelineRun[]>(`/threats/pipeline-runs${query ? `?${query}` : ''}`);
+  }
+
+  getEmulation(id: string): Promise<EmulationDetail> {
+    return this.request<EmulationDetail>(`/emulations/${encodeURIComponent(id)}`);
+  }
+
+  getEmulationRun(id: string): Promise<EmulationRunResult> {
+    return this.request<EmulationRunResult>(`/emulation-runs/${encodeURIComponent(id)}`);
+  }
+
+  runEmulation(id: string, body: { count?: number; seed?: number | null } = {}): Promise<EmulationRunResult> {
+    return this.request<EmulationRunResult>(`/emulations/${encodeURIComponent(id)}/run`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  }
+
+  saveEmulationEdit(
+    threatId: string,
+    body: { surface: EmulationSurface; code: string; rate_per_second?: number | null; change_note?: string; base_id?: string | null }
+  ): Promise<{ run_id: string; dispatch: string }> {
+    return this.request(`/threats/${encodeURIComponent(threatId)}/emulations`, { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  rewriteEmulation(id: string, instruction: string): Promise<{ run_id: string; dispatch: string }> {
+    return this.request(`/emulations/${encodeURIComponent(id)}/rewrite`, { method: 'POST', body: JSON.stringify({ instruction }) });
+  }
+
+  approveEmulation(id: string, note?: string): Promise<EmulationSummary> {
+    return this.request<EmulationSummary>(`/emulations/${encodeURIComponent(id)}/approve`, {
+      method: 'POST',
+      body: JSON.stringify({ note: note || null }),
+    });
+  }
+
+  rejectEmulation(id: string, note?: string): Promise<EmulationSummary> {
+    return this.request<EmulationSummary>(`/emulations/${encodeURIComponent(id)}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ note: note || null }),
+    });
+  }
+
+  rebuildThreat(id: string): Promise<{ run_id: string; dispatch: string }> {
+    return this.request(`/threats/${encodeURIComponent(id)}/rebuild`, { method: 'POST' });
+  }
+
+  getEmulationSdk(): Promise<EmulationSdk> {
+    return this.request<EmulationSdk>('/emulation-sdk');
   }
 
   // --- Threat-pattern learning ---
@@ -585,16 +672,69 @@ class ApiClient {
     return this.request<ChatMessage[]>(`/assistant/sessions/${sessionId}/messages`);
   }
 
-  async sendChatMessage(sessionId: string, content: string, incidentId?: string): Promise<ChatMessage> {
+  async sendChatMessage(
+    sessionId: string,
+    content: string,
+    incidentId?: string,
+    answer?: { answers: Record<string, unknown>; reply_to: string },
+  ): Promise<ChatMessage> {
     return this.request<ChatMessage>(`/assistant/sessions/${sessionId}/messages`, {
       method: 'POST',
-      body: JSON.stringify({ content, incident_id: incidentId }),
+      body: JSON.stringify({ content, incident_id: incidentId, ...(answer ?? {}) }),
     });
   }
 
   // --- Reports ---
-  async getReports(): Promise<Report[]> {
-    return this.request<Report[]>('/reports');
+  async getReports(filters: ReportFilters = {}): Promise<ReportPage> {
+    const q = new URLSearchParams();
+    if (filters.from) q.set('from', filters.from);
+    if (filters.to) q.set('to', filters.to);
+    if (filters.q) q.set('q', filters.q);
+    if (filters.threat) q.set('threat', filters.threat);
+    if (filters.severity?.length) q.set('severity', filters.severity.join(','));
+    q.set('page', String(filters.page ?? 1));
+    q.set('page_size', String(filters.page_size ?? 20));
+    return this.request<ReportPage>(`/reports?${q.toString()}`);
+  }
+
+  async getReportThreats(): Promise<{ key: string; name: string; reports: number }[]> {
+    return this.request('/reports/threats');
+  }
+
+  async getEmailSettings(): Promise<EmailSettingsView> {
+    return this.request<EmailSettingsView>('/settings/email');
+  }
+
+  async saveAndTestEmailSettings(input: EmailSettingsInput): Promise<EmailTestResult> {
+    return this.request<EmailTestResult>('/settings/email/save-test', { method: 'POST', body: JSON.stringify(input) });
+  }
+
+  async sendTestEmail(to?: string): Promise<EmailTestResult> {
+    return this.request<EmailTestResult>('/settings/email/test', { method: 'POST', body: JSON.stringify({ to: to || null }) });
+  }
+
+  async setEmailAlertsEnabled(enabled: boolean): Promise<EmailSettingsView> {
+    return this.request<EmailSettingsView>('/settings/email/enabled', { method: 'POST', body: JSON.stringify({ enabled }) });
+  }
+
+  async getEmailDeliveries(): Promise<EmailDelivery[]> {
+    return this.request<EmailDelivery[]>('/settings/email/deliveries');
+  }
+
+  async saveNotificationRules(rules: NotificationRules): Promise<EmailSettingsView> {
+    return this.request<EmailSettingsView>('/settings/email/rules', { method: 'PUT', body: JSON.stringify(rules) });
+  }
+
+  async getEmailPreview(kind: 'INCIDENT_ALERT' | 'REPEAT_ALERT' | 'TEST', severity: string): Promise<EmailPreview> {
+    return this.request<EmailPreview>(`/settings/email/preview?kind=${kind}&severity=${encodeURIComponent(severity)}`);
+  }
+
+  async getNotificationActivity(minutes = 60): Promise<NotificationActivity> {
+    return this.request<NotificationActivity>(`/notifications/activity?minutes=${minutes}`);
+  }
+
+  async deleteEmailSettings(): Promise<void> {
+    await this.request('/settings/email', { method: 'DELETE' });
   }
 
   async getReport(reportId: string): Promise<Report> {

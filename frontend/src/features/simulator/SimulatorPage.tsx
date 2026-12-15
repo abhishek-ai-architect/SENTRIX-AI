@@ -25,11 +25,13 @@ import { SeverityBadge } from '@/components/ui/SeverityBadge';
 import { api } from '@/services/api/apiClient';
 import { useNotificationStore } from '@/stores/notificationStore';
 
+// Scenarios are learned threats (approved EVENT emulations), so icons follow the ATT&CK tactic.
 const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
-  BRUTE_FORCE: Lock,
-  PORT_SCAN: Globe,
-  SQLI: Database,
-  RANSOMWARE: ShieldAlert,
+  CREDENTIAL_ACCESS: Lock,
+  DISCOVERY: Globe,
+  RECONNAISSANCE: Globe,
+  INITIAL_ACCESS: Database,
+  COMMAND_AND_CONTROL: ShieldAlert,
   PRIVILEGE_ESCALATION: Terminal,
   EXFILTRATION: Radio,
 };
@@ -230,7 +232,7 @@ export const SimulatorPage: React.FC = () => {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {scenarios.map((sc) => {
-            const Icon = ICONS[sc.key] ?? ShieldAlert;
+            const Icon = ICONS[sc.category] ?? ShieldAlert;
             const isInjecting = injectingScenario === sc.key;
             return (
               <PremiumCard key={sc.key} className="flex flex-col justify-between">
@@ -252,10 +254,21 @@ export const SimulatorPage: React.FC = () => {
 
                   <PremiumCardBody>
                     <p className="text-xs text-neutral-400 leading-relaxed mb-4">{sc.description}</p>
-                    <div className="p-2.5 rounded-lg bg-black/30 border border-white/[0.04] text-[11px] font-mono text-neutral-400 break-all">
-                      <span className="text-neutral-500">Vector: </span>
-                      {sc.vector}
-                    </div>
+                    {sc.vector && (
+                      <div className="p-2.5 rounded-lg bg-black/30 border border-white/[0.04] text-[11px] font-mono text-neutral-400 break-words">
+                        <span className="text-neutral-500">How attackers do it: </span>
+                        {sc.vector}
+                      </div>
+                    )}
+                    {sc.emulation_version != null && (
+                      <Link
+                        to={`/knowledge/detections?tab=threats&threat=${encodeURIComponent(sc.key)}`}
+                        className="mt-2 inline-flex items-center gap-1 text-[11px] text-indigo-300 hover:text-indigo-200"
+                      >
+                        Approved emulation v{sc.emulation_version}
+                        {sc.source === 'LEARNED' ? ' (AI-written)' : ''} · view code →
+                      </Link>
+                    )}
                     <div className="mt-3 text-[11px] text-neutral-400">
                       <div className="flex items-center gap-1.5 text-emerald-300/80">
                         <GraduationCap className="w-3.5 h-3.5" />

@@ -72,7 +72,7 @@ export const LogDetail: React.FC<{ record: WebLogRecord; onClose: () => void }> 
             <div className="flex items-center justify-between gap-2">
               <span className="text-[10px] uppercase tracking-wider font-mono text-neutral-500">Simulator ground truth</span>
               <span className={r.detections?.length ? 'text-[10px] font-mono text-[#7fd98b]' : 'text-[10px] font-mono text-[#fdd27a]'}>
-                {r.detections?.length ? '✓ detected' : r.threat.scenario === 'ERROR_STORM' ? 'operational, not an attack' : '○ missed'}
+                {r.detections?.length ? '✓ detected' : r.threat.kind === 'OPERATIONAL' ? 'operational, not an attack' : '○ missed'}
               </span>
             </div>
             <div className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
@@ -83,7 +83,7 @@ export const LogDetail: React.FC<{ record: WebLogRecord; onClose: () => void }> 
               <span className="text-neutral-400">MITRE</span>
               <span className="font-mono text-neutral-100">{r.threat.mitre ?? '—'}</span>
             </div>
-            {!r.detections?.length && r.threat.scenario !== 'ERROR_STORM' && (
+            {!r.detections?.length && r.threat.kind !== 'OPERATIONAL' && (
               <p className="mt-2 text-[10px] text-neutral-500">
                 No learned pattern covers this yet. Train a document describing it and SENTRIX will learn to flag it.
               </p>

@@ -14,7 +14,7 @@ from app.events.schemas import (
 )
 from app.events.service import EventService
 from app.events.simulator import AttackSimulator
-from app.learning.coverage import EVENT_REQUIREMENTS, evaluate, load_rows
+from app.learning.coverage import threat_coverage
 from app.models.event import SecurityEvent
 from app.models.user import User
 
@@ -86,20 +86,25 @@ async def ingest_event(
     return SecurityEventResponse.model_validate(event)
 
 
-# Simulator endpoints
-async def _scenario_coverage(db: AsyncSession) -> dict:
-    rows = await load_rows(db)
-    return {key: evaluate(rows, req) for key, req in EVENT_REQUIREMENTS.items()}
+# Simulator endpoints: scenarios are learned threats with an approved EVENT emulation
+async def _event_emulations() -> dict:
+    from app.emulation.registry import registry
+
+    await registry.refresh_if_stale(force=True)
+    return registry.surface("EVENT")
 
 
-async def _require_learned(db: AsyncSession, scenario: str):
-    if scenario not in AttackSimulator.SCENARIOS:
-        raise ValidationException(f"Unknown scenario {scenario}")
-    cov = (await _scenario_coverage(db)).get(scenario)
+async def _require_learned(db: AsyncSession, scenario: Optional[str]):
+    emulations = await _event_emulations()
+    emu = emulations.get(scenario or "")
+    if emu is None:
+        raise ValidationException(f"No approved emulation for {scenario}: train a knowledge document about it and "
+                                  "approve its emulation in Knowledge > Detections > Threats")
+    cov = (await threat_coverage(db)).get(emu.key)
     if cov is None or not cov.is_known:
-        name = AttackSimulator.SCENARIOS[scenario]["name"]
-        raise ValidationException(f"{name} has not been learned yet: train a knowledge document about it "
+        raise ValidationException(f"{emu.threat['name']} has not been learned yet: train a knowledge document about it "
                                   "first, so SENTRIX can detect it")
+    return emu
 
 
 @router.get("/simulator/scenarios", response_model=list)
@@ -107,14 +112,16 @@ async def list_simulator_scenarios(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Attack scenarios with their learned status. Only learned attacks can be simulated."""
-    coverage = await _scenario_coverage(db)
+    """Attack scenarios (approved EVENT emulations) with their learned status. Only learned
+    threats can be simulated."""
+    emulations = await _event_emulations()
+    coverage = await threat_coverage(db)
     out = []
-    for meta in AttackSimulator.scenario_metadata():
+    for meta in AttackSimulator.scenario_metadata(emulations.values()):
         cov = coverage.get(meta["key"])
         out.append({**meta, "learned": bool(cov and cov.is_known),
                     **(cov.to_dict() if cov else {"detectable_patterns": 0, "known_patterns": 0, "documents": []})})
-    return out
+    return sorted(out, key=lambda m: (not m["learned"], m["name"]))
 
 
 @router.get("/simulator/status", response_model=SimulatorStatusResponse)
@@ -132,22 +139,35 @@ async def trigger_attack_burst(
     db: AsyncSession = Depends(get_db)
 ):
     """Trigger an immediate burst of simulated cybersecurity attack events."""
-    await _require_learned(db, payload.scenario)
-    events_data = AttackSimulator.generate_burst(payload.scenario, count=payload.burst_count)
+    emu = await _require_learned(db, payload.scenario)
+    try:
+        events_data = await AttackSimulator.generate_burst(emu, count=payload.burst_count)
+    except RuntimeError as exc:
+        raise ValidationException(f"{emu.name} could not run: {exc}")
     created_events = []
     created_incidents = []
+    records = []
 
     for item in events_data:
         event, incident = await EventService.ingest_event(db, item)
         created_events.append(event.id)
         if incident and incident.id not in created_incidents:
             created_incidents.append(incident.id)
+        found = (event.payload_json or {}).get("learned_detections") or []
+        records.append({  # what the Agent Floor shows in its SOC feed for event-surface attacks
+            "id": event.id, "timestamp": event.timestamp.isoformat(), "event_type": event.event_type,
+            "source_ip": event.source_ip, "destination_ip": event.destination_ip, "port": event.port,
+            "signature": event.signature_name,
+            "detections": [{"threat_key": d.get("threat_key"), "name": d.get("name"),
+                            "confidence": d.get("confidence")} for d in found if isinstance(d, dict)][:5],
+        })
 
     return {
         "status": "success",
         "scenario": payload.scenario,
         "events_injected": len(created_events),
-        "incidents_affected": created_incidents
+        "incidents_affected": created_incidents,
+        "records": records,
     }
 
 

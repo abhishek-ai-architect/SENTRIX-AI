@@ -115,7 +115,9 @@ export type KnowledgeStage =
   | 'GRAPH'
   | 'INDEXING'
   | 'INDEXED'
-  | 'FAILED';
+  | 'FAILED'
+  /** Training was stopped and rolled back (the document is a draft again). */
+  | 'CANCELLED';
 export type RetrievalMode = 'naive' | 'local' | 'global' | 'hybrid' | 'mix';
 
 export interface KnowledgeDocument {
@@ -158,6 +160,12 @@ export interface KnowledgeDocument {
 export interface KnowledgeUploadResult {
   document: KnowledgeDocument;
   warnings: string[];
+}
+
+export interface KnowledgeStopResult {
+  document_id: string;
+  status: 'DRAFT';
+  rolled_back: { threats: string[]; emulations: number; detections: number; entities: number; relations: number; runs: string[] };
 }
 
 export interface KnowledgeTrainResult {
@@ -253,8 +261,90 @@ export interface ChatMessage {
   content: string;
   citations?: ChatCitation[] | null;
   model?: string | null;
+  /** Generative UI: the answer as typed blocks (assistant messages). */
+  blocks?: AssistantBlock[] | null;
+  /** A user message that answers a question block: { answers, reply_to }. */
+  meta?: { answers?: Record<string, unknown> | null; reply_to?: string | null } | null;
   created_at: string;
 }
+
+export type BlockTone = 'info' | 'success' | 'warning' | 'danger';
+
+export interface AssistantIncidentRow {
+  id: string;
+  title: string;
+  severity: string;
+  status: string;
+  category: string;
+  mitre: string | null;
+  source_ip: string | null;
+  target: string | null;
+  events: number;
+  threat: string | null;
+  threat_key: string | null;
+  first_seen: string | null;
+  last_seen: string | null;
+  report_id: string | null;
+  approved: boolean;
+}
+
+export interface AssistantThreatCard {
+  key: string;
+  name: string;
+  source: string;
+  severity: string;
+  mitre: string | null;
+  category: string;
+  learned_at: string | null;
+  learned_from: string | null;
+  detections: number;
+  detection_hits: number;
+  last_detected: string | null;
+  incidents: number;
+  events: number;
+  first_incident: string | null;
+  last_incident: string | null;
+  peak_hour_utc: number | null;
+  simulatable: boolean;
+  description: string;
+}
+
+export interface QuestionOption {
+  label: string;
+  value: string;
+  description?: string;
+}
+
+export type AssistantBlock =
+  | { type: 'text'; markdown: string }
+  | { type: 'callout'; tone: BlockTone; title?: string; text?: string }
+  | { type: 'stats'; items: { label: string; value: string; hint?: string; tone?: BlockTone | null }[] }
+  | { type: 'steps'; title?: string; items: { title: string; detail?: string; tag?: string }[] }
+  | { type: 'table'; title?: string; columns: string[]; rows: string[][] }
+  | {
+      type: 'chart';
+      title?: string;
+      chart: 'bar' | 'line' | 'area' | 'pie';
+      metric: 'incidents_over_time' | 'incidents_by_severity' | 'incidents_by_threat' | 'top_sources';
+      data?: Record<string, string | number>[];
+      series?: string[];
+      bucket_seconds?: number;
+      window?: { from: string; to: string };
+      total?: number;
+      error?: string;
+    }
+  | { type: 'incidents'; title?: string; filter: Record<string, unknown>; rows?: AssistantIncidentRow[]; error?: string }
+  | { type: 'threats'; title?: string; key?: string | null; items?: AssistantThreatCard[]; error?: string }
+  | {
+      type: 'question';
+      id: string;
+      prompt: string;
+      kind: 'single' | 'multi' | 'date' | 'date_range' | 'time' | 'datetime' | 'text';
+      options: QuestionOption[];
+      allow_other?: boolean;
+      placeholder?: string;
+    }
+  | { type: 'actions'; items: { label: string; kind: 'prompt' | 'link'; value: string }[] };
 
 export interface ChatSession {
   id: string;
@@ -273,6 +363,201 @@ export interface Report {
   metadata_json?: Record<string, any> | null;
   created_by_id?: string | null;
   created_at: string;
+  source?: 'AUTO' | 'MANUAL';
+  severity?: string | null;
+  status?: string | null;
+  threat_key?: string | null;
+  threat_name?: string | null;
+  source_ips?: string[] | null;
+  event_count?: number;
+  first_seen?: string | null;
+  last_seen?: string | null;
+  updated_at?: string | null;
+  data_json?: AttackReportData | null;
+}
+
+export interface AttackReportLog {
+  id: string;
+  time: string | null;
+  source_ip: string;
+  destination: string | null;
+  port: number | null;
+  method: string | null;
+  path: string | null;
+  status: number | null;
+  event_type: string;
+  severity: string;
+  line: string;
+  matched: string[];
+  highlights: [number, number][];
+}
+
+export interface AttackReportData {
+  generator: string;
+  generated_at: string;
+  summary: string;
+  incident: Record<string, any>;
+  threat: { key: string | null; name: string | null; source?: string | null; learned_at?: string | null; description?: string };
+  window: { first_seen: string | null; last_seen: string | null; duration_seconds: number; bucket_seconds: number };
+  counts: { events: number; sources: number; targets: number; detections: number; errors: number };
+  sources: { ip: string; events: number; first_seen: string | null; last_seen: string | null; status_codes: Record<string, number> }[];
+  targets: { target: string; events: number }[];
+  status_codes: Record<string, number>;
+  timeline: { t: string; count: number }[];
+  detections: { name: string; kind?: string; threat_key?: string | null; hits: number; confidence: number; matched?: string }[];
+  logs: AttackReportLog[];
+  recommendations: { phase: string; action?: string | null; target?: string | null; description?: string | null; risk?: string | null }[];
+}
+
+export interface ReportListItem {
+  id: string;
+  title: string;
+  report_type: string;
+  incident_id?: string | null;
+  source: 'AUTO' | 'MANUAL';
+  severity?: string | null;
+  status?: string | null;
+  threat_key?: string | null;
+  threat_name?: string | null;
+  source_ips?: string[] | null;
+  event_count: number;
+  first_seen?: string | null;
+  last_seen?: string | null;
+  created_at: string;
+  updated_at?: string | null;
+  summary?: string | null;
+  status_codes?: Record<string, number> | null;
+}
+
+export interface ReportPage {
+  items: ReportListItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  pages: number;
+}
+
+export interface ReportFilters {
+  from?: string;
+  to?: string;
+  q?: string;
+  threat?: string;
+  severity?: string[];
+  page?: number;
+  page_size?: number;
+}
+
+export type SmtpSecurity = 'NONE' | 'STARTTLS' | 'SSL';
+
+export interface EmailSettingsView {
+  configured: boolean;
+  host?: string;
+  port?: number;
+  security?: SmtpSecurity;
+  username?: string | null;
+  password_set?: boolean;
+  password_masked?: string | null;
+  from_email?: string;
+  from_name?: string;
+  recipients?: string[];
+  alert_severities?: string[];
+  rules?: NotificationRules;
+  /** The rules in words, e.g. "MEDIUM incidents: email after 5 detections within 1 hour". */
+  rules_summary?: string[];
+  enabled?: boolean;
+  last_test_at?: string | null;
+  last_test_ok?: boolean;
+  last_error?: string | null;
+  updated_by?: string | null;
+  updated_at?: string | null;
+}
+
+export interface EmailSettingsInput {
+  host: string;
+  port: number;
+  security: SmtpSecurity;
+  username?: string | null;
+  password?: string | null;
+  from_email: string;
+  from_name: string;
+  recipients: string[];
+  enabled: boolean;
+  test_recipient?: string | null;
+}
+
+export type AlertSeverity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+export type NotificationMode = 'IMMEDIATE' | 'REPEATED' | 'OFF';
+
+export interface NotificationRule {
+  mode: NotificationMode;
+  /** REPEATED: detections needed within the window. */
+  count: number;
+  window_minutes: number;
+}
+
+export interface ThreatNotificationRule extends NotificationRule {
+  key: string;
+  name: string;
+}
+
+export interface NotificationRules {
+  severity: Record<AlertSeverity, NotificationRule>;
+  threats: ThreatNotificationRule[];
+  /** After a repeated-activity email, stay quiet this long (at least one window). */
+  cooldown_minutes: number;
+  /** CRITICAL incidents are emailed immediately whatever the threat rules say. */
+  critical_always: boolean;
+}
+
+export interface EmailPreview {
+  subject: string;
+  html: string;
+  text: string;
+}
+
+/** What the notification service did recently (no addresses), for the Agent Floor. */
+export interface NotificationActivity {
+  email: { configured: boolean; enabled: boolean };
+  deliveries: {
+    id: string;
+    kind: 'INCIDENT_ALERT' | 'REPEAT_ALERT' | string;
+    incident_id: string;
+    severity: string;
+    status: 'SENT' | 'FAILED' | string;
+    threat_name: string | null;
+    recipients: number;
+    rule: string | null;
+    detections?: number | null;
+    error_kind?: string | null;
+    at: string;
+  }[];
+  reports: { id: string; incident_id: string; severity: string; threat_name: string | null; source_ips: string[]; event_count: number | null; at: string }[];
+}
+
+export interface EmailTestResult {
+  success: boolean;
+  saved: boolean;
+  latency_ms?: number;
+  error_kind?: string;
+  error?: string;
+  hint?: string;
+  sent_to?: string[];
+  settings: EmailSettingsView;
+}
+
+export interface EmailDelivery {
+  id: string;
+  incident_id: string;
+  kind: string;
+  severity: string;
+  status: 'SENT' | 'FAILED' | 'SKIPPED';
+  recipients: string[];
+  error?: string | null;
+  created_at: string;
+  attempts: number;
+  threat_name?: string | null;
+  rule?: string | null;
+  detections?: number | null;
 }
 
 export interface DashboardMetrics {
@@ -309,6 +594,9 @@ export interface SimulatorScenario {
   detectable_patterns: number;
   known_patterns: number;
   documents: string[];
+  emulation_id?: string;
+  emulation_version?: number;
+  source?: ThreatSource;
 }
 
 export interface SimulatorStatus {
@@ -532,11 +820,15 @@ export type GraphAskEvent =
 export type WebLogLevel = 'INFO' | 'WARN' | 'ERROR' | 'CRITICAL';
 
 export interface WebLogThreat {
+  /** Threat key of the emulation that produced the record. */
   scenario: string;
   category: string;
   signature: string;
   mitre: string | null;
   severity: string;
+  /** ATTACK, or OPERATIONAL for conditions such as an upstream outage (not suspicious). */
+  kind?: ThreatKind;
+  emulation_id?: string | null;
 }
 
 export interface WebLogRecord {
@@ -588,6 +880,11 @@ export interface WebLogScenario {
   learned?: boolean;
   detectable_patterns?: number;
   learned_from?: string[];
+  emulation_id?: string;
+  emulation_version?: number;
+  source?: ThreatSource;
+  /** Last sandbox error while generating this emulation's records, if any. */
+  error?: string | null;
 }
 
 export interface WebLogStats {
@@ -670,6 +967,8 @@ export interface LearnedDetection {
   confidence: number;
   matched: string;
   events?: number;
+  /** Threat the pattern detects (threat catalogue key). */
+  threat_key?: string | null;
 }
 
 export interface PatternTestResult {
@@ -706,4 +1005,231 @@ export interface DetectionCoverage {
   /** learned = SENTRIX has active patterns for this attack type (a miss is then a tuning issue). */
   by_scenario: Record<string, { total: number; detected: number; sources?: number; detected_sources?: number; requests_to_detect: number | null; learned?: boolean }>;
   top_patterns: { pattern_id: string; name: string; hits: number }[];
+}
+
+// --- Threat Emulation Lab ---------------------------------------------------------------
+export type ThreatKind = 'ATTACK' | 'OPERATIONAL';
+export type ThreatSource = 'SEED' | 'LEARNED';
+export type EmulationSurface = 'WEB' | 'EVENT';
+export type EmulationStatus =
+  | 'DRAFT'
+  | 'VERIFYING'
+  | 'AWAITING_APPROVAL'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'FAILED'
+  | 'RETIRED';
+
+export interface ThreatSurfaceState {
+  approved: number | null;
+  pending: number;
+  latest_status: EmulationStatus | null;
+}
+
+export interface ThreatSummary {
+  id: string;
+  key: string;
+  name: string;
+  kind: ThreatKind;
+  source: ThreatSource;
+  category: string;
+  mitre_technique: string | null;
+  severity: string;
+  event_type: string;
+  description: string;
+  surfaces: EmulationSurface[];
+  learned_by: string;
+  patterns: number;
+  detectable_patterns: number;
+  evidence_count: number;
+  emulations: Partial<Record<EmulationSurface, ThreatSurfaceState>>;
+  pending_approval: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ThreatEvidence {
+  document_id: string;
+  title: string;
+  quote: string;
+}
+
+export interface ThreatPatternBrief {
+  id: string;
+  kind: PatternKind;
+  name: string;
+  pattern: string;
+  match_field: string;
+  status: PatternStatus;
+  learned_by: string;
+  hits: number;
+  document_id: string | null;
+  document_title: string | null;
+  threshold_count: number | null;
+  threshold_window_seconds: number | null;
+}
+
+export interface VerificationCheck {
+  name: 'policy' | 'execution' | 'telemetry' | 'detection' | 'faithfulness' | string;
+  status: 'pass' | 'fail' | 'skip';
+  detail: string;
+}
+
+export interface VerificationAttempt {
+  attempt: number;
+  author: string | null;
+  summary?: string | null;
+  passed: boolean;
+  failure: string | null;
+  detail: string;
+}
+
+export interface EmulationScore {
+  records: number;
+  attack_records?: number;
+  benign_records?: number;
+  detected?: number;
+  detected_by_threat?: number;
+  recall?: number | null;
+  threat_recall?: number | null;
+  attack_sources?: number;
+  detected_sources?: number;
+  requests_to_detect?: number | null;
+  false_alarms?: number;
+  false_alarm_rate: number;
+  flagged?: number;
+  top_patterns?: { pattern_id: string; name: string; hits: number }[];
+  issues?: string[];
+}
+
+export interface EmulationVerification {
+  passed: boolean;
+  failure: string | null;
+  checks: VerificationCheck[];
+  score: EmulationScore | Record<string, never>;
+  issues: string[];
+  feedback: string;
+  logs: string[];
+  faithfulness?: { score: number; issues?: string[]; strengths?: string[] } | null;
+  duration_ms: number;
+  attempts?: VerificationAttempt[];
+}
+
+export interface EmulationSummary {
+  id: string;
+  threat_id: string;
+  surface: EmulationSurface;
+  version: number;
+  name: string;
+  description: string;
+  status: EmulationStatus;
+  authored_by: string;
+  change_note: string;
+  parent_id: string | null;
+  rate_per_second: number;
+  approved_by: string | null;
+  approved_at: string | null;
+  review_note: string | null;
+  created_at: string;
+  updated_at: string;
+  code_sha256: string;
+  passed: boolean | null;
+  failure: string | null;
+  attempts: number;
+}
+
+/** A generated record: a web access-log line or a security event, annotated with detections. */
+export type EmulationRecord = Record<string, unknown> & {
+  threat?: WebLogThreat | null;
+  detections?: LearnedDetection[];
+};
+
+export interface EmulationRunSummary {
+  id: string;
+  emulation_id: string;
+  purpose: 'MANUAL' | 'VERIFY' | 'SIMULATOR';
+  started_by: string | null;
+  ok: boolean;
+  error: string | null;
+  records: number;
+  score: EmulationScore | null;
+  duration_ms: number;
+  created_at: string;
+}
+
+export interface EmulationRunResult extends EmulationRunSummary {
+  output: EmulationRecord[];
+  logs: string[];
+  issues: string[];
+  error_kind?: string | null;
+  error_line?: number | null;
+}
+
+export interface EmulationDetail extends EmulationSummary {
+  code: string;
+  verification: EmulationVerification | null;
+  sample_output: EmulationRecord[];
+  runs: EmulationRunSummary[];
+}
+
+export interface ThreatDetail {
+  id: string;
+  key: string;
+  name: string;
+  kind: ThreatKind;
+  source: ThreatSource;
+  category: string;
+  mitre_technique: string | null;
+  severity: string;
+  event_type: string;
+  description: string;
+  procedure: string[];
+  observables: Record<string, unknown>;
+  evidence: ThreatEvidence[];
+  learned_by: string;
+  first_document_id: string | null;
+  surfaces: EmulationSurface[];
+  triggers: string[];
+  watch: string[];
+  created_at: string;
+  updated_at: string;
+  patterns: ThreatPatternBrief[];
+  emulations: EmulationSummary[];
+}
+
+export interface PipelineStep {
+  stage: string;
+  status: 'running' | 'queued' | 'done' | 'failed' | 'waiting' | string;
+  message: string;
+  threat: string | null;
+  at: string;
+  /** Structured facts about the step (checks, counts, code preview, the admin instruction...). */
+  data?: Record<string, unknown>;
+}
+
+export interface ThreatPipelineRun {
+  id: string;
+  document_id: string | null;
+  document_title: string | null;
+  threat_id: string | null;
+  threat_key: string | null;
+  trigger: 'TRAINING' | 'REBUILD' | 'REWRITE' | 'EDIT';
+  status: 'RUNNING' | 'AWAITING_APPROVAL' | 'DONE' | 'FAILED' | 'CANCELLED';
+  stage: string;
+  steps: PipelineStep[];
+  summary: {
+    emulation_ids?: string[];
+    new_threats?: string[];
+    known_threats?: string[];
+    threat_ids?: string[];
+  };
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EmulationSdk {
+  reference: string;
+  allowed_imports: string[];
+  max_code_bytes: number;
+  surfaces: EmulationSurface[];
 }

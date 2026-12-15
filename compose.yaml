@@ -88,6 +88,7 @@ services:
     restart: unless-stopped
     networks:
       - sentrix_network
+      - sentrix_sandbox
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000
     environment:
       - APP_ENV=${APP_ENV:-development}
@@ -103,11 +104,14 @@ services:
       - GROQ_API_KEY=${GROQ_API_KEY:-}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - NVIDIA_NIM_API_KEY=${NVIDIA_NIM_API_KEY:-}
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
+      - DEEPSEEK_BASE_URL=${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
       - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       - LLM_ENCRYPTION_KEY=${LLM_ENCRYPTION_KEY:-}
       - RAG_INDEX_PATH=/app/data/faiss
       - RAG_LLM_EXTRACTION=${RAG_LLM_EXTRACTION:-true}
       - RAG_MAX_UPLOAD_MB=${RAG_MAX_UPLOAD_MB:-20}
+      - SANDBOX_URL=http://sandbox:8090
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
@@ -133,6 +137,7 @@ services:
     restart: unless-stopped
     networks:
       - sentrix_network
+      - sentrix_sandbox
     command: celery -A app.workers.celery_app.celery_app worker --loglevel=info --concurrency=4
     environment:
       - DATABASE_URL=${DATABASE_URL:-postgresql+asyncpg://sentrix:sentrix_dev_password_change_me@postgres:5432/sentrix}
@@ -146,19 +151,75 @@ services:
       - GROQ_API_KEY=${GROQ_API_KEY:-}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - NVIDIA_NIM_API_KEY=${NVIDIA_NIM_API_KEY:-}
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
+      - DEEPSEEK_BASE_URL=${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
       - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:-sentrix_super_secret_jwt_signing_key_replace_in_prod_at_least_32_chars}
       - LLM_ENCRYPTION_KEY=${LLM_ENCRYPTION_KEY:-}
       - RAG_LLM_EXTRACTION=${RAG_LLM_EXTRACTION:-true}
+      - SANDBOX_URL=http://sandbox:8090
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - faiss_data:/app/data/faiss
     depends_on:
+      sandbox:
+        condition: service_healthy
       backend:
         condition: service_healthy
       redis:
         condition: service_healthy
+
+  # 6a. Notifications worker: email alerts only (queue "notifications"), so a slow or unreachable
+  #     mail server never holds up training, simulation or report writing on celery_worker.
+  celery_notifications:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: sentrix_celery_notifications
+    restart: unless-stopped
+    networks:
+      - sentrix_network
+    command: celery -A app.workers.celery_app.celery_app worker -Q notifications -n notifications@%h --loglevel=info --concurrency=2
+    environment:
+      - DATABASE_URL=${DATABASE_URL:-postgresql+asyncpg://sentrix:sentrix_dev_password_change_me@postgres:5432/sentrix}
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
+      - CELERY_BROKER_URL=${CELERY_BROKER_URL:-redis://redis:6379/1}
+      - CELERY_RESULT_BACKEND=${CELERY_RESULT_BACKEND:-redis://redis:6379/2}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-sentrix_super_secret_jwt_signing_key_replace_in_prod_at_least_32_chars}
+      - LLM_ENCRYPTION_KEY=${LLM_ENCRYPTION_KEY:-}
+      - PUBLIC_APP_URL=${PUBLIC_APP_URL:-http://localhost:8080}
+      - EMAIL_LOGO_URL=${EMAIL_LOGO_URL:-https://ik.imagekit.io/hvkumkcym/logo.png}
+    depends_on:
+      backend:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # 6b. Threat Emulation Sandbox (runs emulation code: synthetic records only)
+  sandbox:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.sandbox
+    container_name: sentrix_sandbox
+    restart: unless-stopped
+    networks:
+      - sentrix_sandbox
+    environment:
+      - SANDBOX_PORT=8090
+      - SANDBOX_CONCURRENCY=4
+      - SANDBOX_WALL_SECONDS=10
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    user: "65534:65534"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    pids_limit: 64
+    cpus: 2
 
   # 7. Celery Beat Periodic Scheduler
   celery_beat:
@@ -212,6 +273,11 @@ networks:
   sentrix_network:
     name: sentrix_network
     driver: bridge
+  # Internal only: the sandbox can be reached by the backend and worker, and reaches nothing.
+  sentrix_sandbox:
+    name: sentrix_sandbox
+    driver: bridge
+    internal: true
 
 volumes:
   postgres_data:

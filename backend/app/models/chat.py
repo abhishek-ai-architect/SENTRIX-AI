@@ -52,6 +52,10 @@ class ChatMessage(Base):
     content: Mapped[str] = mapped_column(Text, nullable=False)
     citations: Mapped[Optional[List[Dict[str, Any]]]] = mapped_column(JSONB, nullable=True)
     model: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    # Generative UI: the assistant's answer as typed blocks (text, charts, tables, questions, ...);
+    # ``content`` keeps a markdown rendering of them. ``meta`` holds a user's answers to a question.
+    blocks: Mapped[Optional[List[Dict[str, Any]]]] = mapped_column(JSONB, nullable=True)
+    meta: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),

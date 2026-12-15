@@ -8,7 +8,8 @@ of appending a `ProviderSpec` here.
 Pricing is USD per 1M tokens (input / output). Figures were verified on
 2026-12-14 against the live OpenRouter catalog (https://openrouter.ai/api/v1/models,
 which mirrors OpenAI list prices), Groq's published GroqCloud rates and the public
-NVIDIA NIM catalog (https://integrate.api.nvidia.com/v1/models). Free models churn
+NVIDIA NIM catalog (https://integrate.api.nvidia.com/v1/models), and DeepSeek's
+Models & Pricing page (https://api-docs.deepseek.com/quick_start/pricing). Free models churn
 frequently — the settings page can pull the provider's live catalog to refresh them.
 
 Capability tags:
@@ -264,6 +265,42 @@ PROVIDERS: List[ProviderSpec] = [
             ModelSpec("google/gemma-3-12b-it", "Google Gemma 3 12B", 131072, 0, 0, TIER_FREE,
                       ["json_mode", "fast"], False,
                       "Lightweight open model."),
+        ],
+    ),
+    ProviderSpec(
+        id="deepseek",
+        name="DeepSeek",
+        description="DeepSeek V4 models through the official DeepSeek API, or any OpenAI-compatible host that serves DeepSeek models (set its endpoint URL).",
+        litellm_prefix="deepseek",
+        requires_api_key=True,
+        api_key_placeholder="sk-...",
+        api_key_url="https://platform.deepseek.com/api_keys",
+        default_base_url="https://api.deepseek.com",
+        base_url_configurable=True,
+        supports_live_catalog=True,
+        live_catalog_requires_key=True,
+        free_tier_note="Pay-as-you-go; off-peak hours are discounted. Use 'Browse live catalog' to list every DeepSeek model your key and endpoint can use.",
+        models=[
+            # Official DeepSeek API (https://api-docs.deepseek.com/quick_start/pricing). Prices change often: check the live page.
+            ModelSpec("deepseek-v4-flash", "DeepSeek V4 Flash", 1048576, 0.14, 0.28, TIER_BUDGET,
+                      ["json_mode", "tools", "reasoning", "long_context", "fast"], True,
+                      "Recommended: fast, low-cost V4 model for agent JSON output (official API)."),
+            ModelSpec("deepseek-v4-pro", "DeepSeek V4 Pro", 1048576, 0.435, 0.87, TIER_BUDGET,
+                      ["json_mode", "tools", "reasoning", "long_context"], True,
+                      "Strongest DeepSeek reasoning for deep investigations (official API)."),
+            ModelSpec("deepseek-v4-flash-vision-exp", "DeepSeek V4 Flash Vision (experimental)", 1048576, 0.14, 0.28, TIER_BUDGET,
+                      ["json_mode", "tools", "vision", "long_context"], False,
+                      "Experimental multimodal V4 Flash (official API)."),
+            ModelSpec("deepseek-chat", "DeepSeek Chat (alias)", 131072, 0.14, 0.28, TIER_BUDGET,
+                      ["json_mode", "tools"], False,
+                      "Legacy alias kept for older keys; prefer deepseek-v4-flash."),
+            ModelSpec("deepseek-reasoner", "DeepSeek Reasoner (alias)", 131072, 0.14, 0.28, TIER_BUDGET,
+                      ["reasoning"], False,
+                      "Legacy thinking-mode alias; no JSON mode, so agents fall back to extracting JSON."),
+            # Hosted naming used by OpenAI-compatible inference hosts (set the host's endpoint URL).
+            ModelSpec("deepseek-ai/deepseek-v4.1-flash-1214", "DeepSeek V4.1 Flash (hosted, 2026-12-14)", 1048576, 0.05, 0.48, TIER_BUDGET,
+                      ["json_mode", "tools", "reasoning", "long_context"], False,
+                      "For OpenAI-compatible hosts that use Hugging Face style IDs (set the host's endpoint URL). Price shown is the OpenRouter rate; your host's may differ."),
         ],
     ),
     ProviderSpec(

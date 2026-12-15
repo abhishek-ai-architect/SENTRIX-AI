@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "emulations": [
+    {"threat": "CREDENTIAL_STUFFING", "surface": "WEB", "file": "credential_stuffing.web.py", "rate_per_second": 12,
+     "name": "Credential stuffing", "description": "Bursts of failed logins from rotating addresses, rate limiting, and an occasional login that succeeds after many failures."},
+    {"threat": "WEB_SCANNER", "surface": "WEB", "file": "web_scanner.web.py", "rate_per_second": 10,
+     "name": "Vulnerability scanner", "description": "Automated probing of well-known sensitive paths, answered with 404 / 403."},
+    {"threat": "SQL_INJECTION", "surface": "WEB", "file": "sql_injection.web.py", "rate_per_second": 4,
+     "name": "SQL injection probes", "description": "Query parameters carrying SQL-injection signatures; blocked by the WAF or causing server errors."},
+    {"threat": "XSS", "surface": "WEB", "file": "xss.web.py", "rate_per_second": 4,
+     "name": "Cross-site scripting probes", "description": "Script-injection signatures in search and review fields, blocked by the WAF."},
+    {"threat": "PATH_TRAVERSAL", "surface": "WEB", "file": "path_traversal.web.py", "rate_per_second": 3,
+     "name": "Path traversal probes", "description": "Directory-traversal sequences in file download parameters."},
+    {"threat": "BOT_SCRAPING", "surface": "WEB", "file": "bot_scraping.web.py", "rate_per_second": 15,
+     "name": "Aggressive scraping bot", "description": "One client crawling the product catalogue far above normal rates until it is throttled (429)."},
+    {"threat": "UPSTREAM_OUTAGE", "surface": "WEB", "file": "upstream_outage.web.py", "rate_per_second": 8,
+     "name": "Upstream outage", "description": "Checkout and payment dependencies degrade: rising latency, 502 / 503 / 504 responses."},
+    {"threat": "CREDENTIAL_STUFFING", "surface": "EVENT", "file": "credential_stuffing.event.py", "rate_per_second": 1,
+     "name": "SSH Brute Force Attack", "description": "Credential brute force against SSH: rapid failed password attempts for root/admin/deploy from rotating sources."},
+    {"threat": "NETWORK_SCAN", "surface": "EVENT", "file": "network_scan.event.py", "rate_per_second": 1,
+     "name": "Horizontal Subnet Port Reconnaissance", "description": "Horizontal TCP SYN stealth sweep across subnet services (21, 22, 445, 3389, ...) to map exposed services."},
+    {"threat": "SQL_INJECTION", "surface": "EVENT", "file": "sql_injection.event.py", "rate_per_second": 1,
+     "name": "Web API SQL Injection Infiltration", "description": "SQL injection fragments (tautologies, UNION SELECT, stacked queries) sent to web API parameters."},
+    {"threat": "C2_BEACON", "surface": "EVENT", "file": "c2_beacon.event.py", "rate_per_second": 1,
+     "name": "Ransomware Command & Control Beacon", "description": "Compromised endpoint emits encrypted, fixed-interval C2 heartbeats while touching canary files."},
+    {"threat": "PRIVILEGE_ESCALATION", "surface": "EVENT", "file": "privilege_escalation.event.py", "rate_per_second": 1,
+     "name": "Kernel Sudo Exploit / Privilege Escalation", "description": "Local sudo heap overflow (CVE-2021-3156, Baron Samedit) yields an effective UID of 0."},
+    {"threat": "EXFILTRATION", "surface": "EVENT", "file": "exfiltration.event.py", "rate_per_second": 1,
+     "name": "Covert Data Exfiltration via DNS Tunnel", "description": "Data encoded into high-volume DNS TXT queries towards an attacker-controlled domain."}
+  ]
+}

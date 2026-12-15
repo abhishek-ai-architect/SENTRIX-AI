@@ -26,6 +26,7 @@ _ENV_KEY_MAP = {
     "groq": "GROQ_API_KEY",
     "openai": "OPENAI_API_KEY",
     "nvidia_nim": "NVIDIA_NIM_API_KEY",
+    "deepseek": "DEEPSEEK_API_KEY",
 }
 
 _CACHE_TTL_SECONDS = 15.0
@@ -122,7 +123,7 @@ def _runtime_from_env() -> LLMRuntimeConfig:
         if not api_key:
             return OFFLINE_RUNTIME
 
-    base_url = settings.OLLAMA_BASE_URL if provider_id == "ollama" else None
+    base_url = settings.OLLAMA_BASE_URL if provider_id == "ollama" else settings.DEEPSEEK_BASE_URL if provider_id == "deepseek" else None
     return LLMRuntimeConfig(
         provider=provider_id,
         model=settings.AI_MODEL,
@@ -130,6 +131,42 @@ def _runtime_from_env() -> LLMRuntimeConfig:
         base_url=base_url,
         source="environment",
     )
+
+
+async def _db_config(session_factory) -> Optional[LLMRuntimeConfig]:
+    """The administrator's active provider from Settings > AI Models, or None."""
+    from sqlalchemy import select
+    from app.models.llm_config import LLMProviderConfig
+
+    async with session_factory() as session:
+        row = (
+            await session.execute(
+                select(LLMProviderConfig).where(LLMProviderConfig.is_active.is_(True)).limit(1)
+            )
+        ).scalar_one_or_none()
+    if row is None or not get_provider(row.provider):
+        return None
+    api_key = decrypt_secret(row.api_key_encrypted)
+    provider = get_provider(row.provider)
+    if provider.requires_api_key and not api_key:
+        logger.warning(
+            "Active LLM provider '%s' has an unreadable API key (encryption secret changed?). "
+            "Falling back to environment configuration.", row.provider
+        )
+        return None
+    return LLMRuntimeConfig(provider=row.provider, model=row.model, api_key=api_key,
+                            base_url=row.base_url, source="database")
+
+
+async def _db_config_fresh() -> Optional[LLMRuntimeConfig]:
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
+    try:
+        return await _db_config(async_sessionmaker(bind=engine, expire_on_commit=False))
+    finally:
+        await engine.dispose()
 
 
 async def resolve_runtime_config(force_refresh: bool = False) -> LLMRuntimeConfig:
@@ -140,34 +177,19 @@ async def resolve_runtime_config(force_refresh: bool = False) -> LLMRuntimeConfi
 
     config: Optional[LLMRuntimeConfig] = None
     try:
-        from sqlalchemy import select
         from app.core.database import AsyncSessionLocal
-        from app.models.llm_config import LLMProviderConfig
 
-        async with AsyncSessionLocal() as session:
-            row = (
-                await session.execute(
-                    select(LLMProviderConfig).where(LLMProviderConfig.is_active.is_(True)).limit(1)
-                )
-            ).scalar_one_or_none()
-            if row is not None and get_provider(row.provider):
-                api_key = decrypt_secret(row.api_key_encrypted)
-                provider = get_provider(row.provider)
-                if provider.requires_api_key and not api_key:
-                    logger.warning(
-                        "Active LLM provider '%s' has an unreadable API key (encryption secret changed?). "
-                        "Falling back to environment configuration.", row.provider
-                    )
-                else:
-                    config = LLMRuntimeConfig(
-                        provider=row.provider,
-                        model=row.model,
-                        api_key=api_key,
-                        base_url=row.base_url,
-                        source="database",
-                    )
-    except Exception as exc:  # DB unavailable (unit tests, migrations pending) -> env fallback
-        logger.debug("LLM runtime DB lookup unavailable: %s", exc)
+        config = await _db_config(AsyncSessionLocal)
+    except Exception as exc:
+        # The shared pool can hold a connection from another event loop (Celery runs each task in
+        # a new loop). Retry once on a throwaway connection instead of silently going offline.
+        logger.warning("LLM provider lookup failed on the shared pool (%s); retrying on a fresh connection",
+                       exc.__class__.__name__)
+        try:
+            config = await _db_config_fresh()
+        except Exception as exc2:  # DB unavailable (unit tests, migrations pending) -> env fallback
+            logger.warning("LLM provider lookup unavailable (%s); using environment configuration",
+                           exc2.__class__.__name__)
 
     if config is None:
         config = _runtime_from_env()

@@ -39,6 +39,7 @@ class Detection:
     event_type: str
     confidence: float
     matched: str = ""
+    threat_key: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -59,10 +60,11 @@ class _Compiled:
     count: int
     window: int
     confidence: float
+    threat_key: Optional[str] = None
 
     def detection(self, matched: str) -> Detection:
         return Detection(self.id, self.name, self.kind, self.category, self.mitre, self.severity,
-                         self.event_type, self.confidence, matched[:120])
+                         self.event_type, self.confidence, matched[:120], self.threat_key)
 
 
 Loader = Callable[[], Awaitable[Tuple[Any, List[Dict[str, Any]]]]]
@@ -104,7 +106,8 @@ class PatternMatcher:
                               row.get("false_positives", 0))
             if kind == "WATCH":
                 watch.append({"id": row["id"], "text": row["pattern"], "category": row["category"],
-                              "mitre_technique": row.get("mitre_technique"), "confidence": conf})
+                              "mitre_technique": row.get("mitre_technique"), "confidence": conf,
+                              "threat_key": row.get("threat_key")})
                 continue
             regex = literal = None
             if kind == "IOC":
@@ -120,7 +123,7 @@ class PatternMatcher:
                 regex=regex, literal=literal, category=row["category"], mitre=row.get("mitre_technique"),
                 severity=row["severity"], event_type=row["event_type"],
                 count=int(row.get("threshold_count") or 0), window=int(row.get("threshold_window_seconds") or 0),
-                confidence=conf))
+                confidence=conf, threat_key=row.get("threat_key")))
         self._compiled = compiled
         self._watch = watch
         self.version = version
@@ -154,9 +157,15 @@ class PatternMatcher:
     def active_count(self) -> int:
         return len(self._compiled)
 
-    def covers(self, requirement: Any) -> bool:
-        """Is any active machine-matched pattern learned for this attack (a coverage.Requirement)?"""
-        return requirement is not None and any(requirement.accepts(p.event_type, p.mitre) for p in self._compiled)
+    def covers(self, threat_key: Optional[str]) -> bool:
+        """Is any active machine-matched pattern learned for this threat?"""
+        return bool(threat_key) and any(p.threat_key == threat_key for p in self._compiled)
+
+    def threat_keys(self, include_watch: bool = False) -> set:
+        keys = {p.threat_key for p in self._compiled if p.threat_key}
+        if include_watch:
+            keys |= {w["threat_key"] for w in self._watch if w.get("threat_key")}
+        return keys
 
     def counts(self) -> Dict[str, int]:
         c = Counter(p.kind for p in self._compiled)
@@ -252,12 +261,16 @@ async def _db_loader(factory: Any = None) -> Tuple[Any, List[Dict[str, Any]]]:
     from app.core.database import AsyncSessionLocal
     from app.models.threat_pattern import ThreatPattern
 
+    from app.models.threat import Threat
+
     version = await _db_version(factory)
     async with (factory or AsyncSessionLocal)() as session:
         rows = (await session.execute(
-            select(*[getattr(ThreatPattern, c) for c in _COLUMNS]).where(ThreatPattern.status == "ACTIVE")
+            select(*[getattr(ThreatPattern, c) for c in _COLUMNS], Threat.key)
+            .outerjoin(Threat, Threat.id == ThreatPattern.threat_id)
+            .where(ThreatPattern.status == "ACTIVE")
         )).all()
-    return version, [dict(zip(_COLUMNS, r)) for r in rows]
+    return version, [{**dict(zip(_COLUMNS, r[:-1])), "threat_key": r[-1]} for r in rows]
 
 
 matcher = PatternMatcher(loader=_db_loader, version_probe=_db_version)

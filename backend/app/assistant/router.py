@@ -66,7 +66,9 @@ async def post_chat_message(
         session_id=session_id,
         user=current_user,
         content=payload.content,
-        incident_id=payload.incident_id
+        incident_id=payload.incident_id,
+        answers=payload.answers,
+        reply_to=payload.reply_to,
     )
     return ChatMessageResponse.model_validate(msg)
 

@@ -228,6 +228,22 @@ async def train_knowledge_document(
     return KnowledgeTrainResponse(document_id=doc_id, status="QUEUED", dispatched_to=dispatched)
 
 
+@router.post("/knowledge/{doc_id}/stop")
+async def stop_knowledge_training(
+    doc_id: str,
+    current_user: User = Depends(get_knowledge_editor),
+    db: AsyncSession = Depends(get_db)
+):
+    """Stop a document's training and roll back everything it did (chunks, embeddings, graph,
+    learned detections, newly learned threats, unapproved emulations). The document returns to
+    an untrained draft; the pipeline run is kept as CANCELLED for the audit trail."""
+    doc = await KnowledgeService.get_document(db, doc_id)
+    if current_user.role != "admin" and doc.uploaded_by != current_user.username:
+        raise ForbiddenException("Only an administrator or the uploader can stop this training")
+    removed = await KnowledgeService.stop_training(db, current_user, doc_id)
+    return {"document_id": doc_id, "status": "DRAFT", "rolled_back": removed}
+
+
 @router.delete("/knowledge", response_model=KnowledgeWipeResponse)
 async def delete_all_knowledge(
     confirm: str = Query(..., description="Must be DELETE ALL"),

@@ -11,6 +11,7 @@ import { api } from '@/services/api/apiClient';
 import { useAuthStore } from '@/stores/authStore';
 import { KnowledgeDocument } from '@/types';
 import { KnowledgeStatusBadge, TrainingStepper } from './components/TrainingProgress';
+import { DocumentPipeline } from './threats/PipelineSteps';
 import { formatBytes, formatNumber, isTraining } from './knowledgeUi';
 
 type Tab = 'content' | 'chunks' | 'graph';
@@ -158,6 +159,11 @@ export const KnowledgeDetailPage: React.FC = () => {
               </p>
             ) : (
               <TrainingStepper doc={doc} />
+            )}
+            {doc.status !== 'DRAFT' && (
+              <div className="mt-4">
+                <DocumentPipeline documentId={doc.id} />
+              </div>
             )}
           </PremiumCardBody>
         </PremiumCard>

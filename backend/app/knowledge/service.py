@@ -263,6 +263,26 @@ class KnowledgeService:
             return "in_process"
 
     @staticmethod
+    async def stop_training(db: AsyncSession, user: User, doc_id: str) -> Dict[str, Any]:
+        """Stop a training (document pipeline or its emulation build) and roll back all its work."""
+        from app.rag.pipeline import PipelineError, stop_training
+
+        doc = await KnowledgeService.get_document(db, doc_id)
+        title = doc.title
+        await db.commit()  # release the read before the rollback takes the graph lock
+        try:
+            removed = await stop_training(doc_id, AsyncSessionLocal, by=user.username)
+        except PipelineError as exc:
+            raise ConflictException(str(exc))
+        db.add(AuditLog(
+            user_id=user.id, action="KNOWLEDGE_TRAINING_STOPPED", resource_type="knowledge_document",
+            resource_id=doc_id, details={"title": title, **{k: v for k, v in removed.items() if k != "runs"}},
+        ))
+        await db.commit()
+        await _refresh_live_detection()
+        return removed
+
+    @staticmethod
     async def delete_document(db: AsyncSession, user: User, doc_id: str) -> None:
         from app.rag.pipeline import delete_document
 
@@ -309,6 +329,23 @@ class KnowledgeService:
             )
             for c in result.chunks
         ]
+
+
+async def _refresh_live_detection() -> None:
+    """Learned detections and emulations may have been removed: reload the live matcher and the
+    traffic simulator now rather than at their next periodic refresh."""
+    try:
+        from app.learning.matcher import matcher
+
+        await matcher.refresh_if_stale(force=True)
+    except Exception as exc:  # pragma: no cover
+        logger.debug("Matcher refresh skipped: %s", exc)
+    try:
+        from app.weblogs.hub import hub
+
+        await hub.refresh(force=True)
+    except Exception as exc:  # pragma: no cover
+        logger.debug("Traffic simulator refresh skipped: %s", exc)
 
 
 __all__ = ["KnowledgeService", "to_summary", "to_detail", "DOC_STATUS_FAILED", "DOC_STATUS_INDEXED"]

@@ -1,7 +1,8 @@
 import React, { useCallback, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Loader2, Play, ScrollText, Square, Trash2 } from 'lucide-react';
+import { Building2, Loader2, Play, ScrollText, Square, Trash2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { api } from '@/services/api/apiClient';
 import { useNotificationStore } from '@/stores/notificationStore';
@@ -13,6 +14,7 @@ import { STATUS_CLASS_META, STATUS_COLORS } from './logEncoding';
 import { TrafficChart } from './TrafficChart';
 import { TrafficControls } from './TrafficControls';
 import { StreamState, useWebLogStream } from './useWebLogStream';
+import { WatchAgentsPrompt } from './WatchAgentsPrompt';
 
 const STREAM_PILL: Record<StreamState, { label: string; className: string; dot: string }> = {
   live: { label: 'Live', className: 'text-emerald-300 border-emerald-400/40 bg-emerald-500/10', dot: 'bg-emerald-400 animate-pulse' },
@@ -89,6 +91,7 @@ export const LiveLogsPage: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-3">
+      <WatchAgentsPrompt />
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -106,6 +109,12 @@ export const LiveLogsPage: React.FC = () => {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <Link
+            to="/knowledge/agents"
+            className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs text-[#ffc9c9] hover:text-white bg-[#ff4d4f]/10 border border-[#ff4d4f]/30 hover:border-[#ff4d4f]/60"
+          >
+            <Building2 className="w-3.5 h-3.5" /> Watch the agents (3D)
+          </Link>
           <button
             type="button"
             onClick={clear}

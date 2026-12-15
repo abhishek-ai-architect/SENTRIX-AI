@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { GraduationCap, Zap } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import type { WebLogScenario, WebLogStatus } from '@/types';
 
@@ -37,6 +37,13 @@ export const TrafficControls: React.FC<{
   const [levels, setLevels] = useState<Record<string, number>>({});
   const sendRate = useDebouncedCallback(onRate);
   const sendScenario = useDebouncedCallback<[string, number]>(([k, v]) => onScenario(k, v));
+  // ?attack=KEY (from the Agent Floor's "Simulate" link) highlights that attack and scrolls to it
+  const [params] = useSearchParams();
+  const focusKey = params.get('attack');
+  const focusRef = useRef<HTMLLIElement | null>(null);
+  useEffect(() => {
+    if (focusKey) focusRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [focusKey, scenarios.length]);
 
   // Follow the server (another analyst may change it) unless the user is mid-drag.
   useEffect(() => {
@@ -56,15 +63,19 @@ export const TrafficControls: React.FC<{
     return (
       <li
         key={s.key}
+        ref={s.key === focusKey ? focusRef : undefined}
+        data-focused={s.key === focusKey || undefined}
         className={clsx(
           'rounded-lg border p-2.5 transition-colors',
-          on ? 'border-amber-300/30 bg-amber-300/[0.04]' : 'border-white/[0.06] bg-white/[0.015]'
+          on ? 'border-amber-300/30 bg-amber-300/[0.04]' : 'border-white/[0.06] bg-white/[0.015]',
+          s.key === focusKey && 'ring-2 ring-emerald-400/60 shadow-[0_0_18px_rgba(52,211,153,0.25)]'
         )}
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-semibold text-white">{s.name}</span>
+              {s.key === focusKey && <span className="px-1 rounded bg-emerald-500/20 text-[9px] font-mono text-emerald-200">JUST LEARNED</span>}
               <span className={clsx('px-1 rounded border text-[9px] font-mono', SEVERITY_CLASS[s.severity] ?? SEVERITY_CLASS.LOW)}>
                 {s.severity}
               </span>
@@ -120,6 +131,20 @@ export const TrafficControls: React.FC<{
             Learned from {s.learned_from[0]}
             {s.learned_from.length > 1 ? ` +${s.learned_from.length - 1}` : ''} · {s.detectable_patterns} pattern
             {s.detectable_patterns === 1 ? '' : 's'}
+          </p>
+        )}
+        {s.emulation_version != null && (
+          <Link
+            to={`/knowledge/detections?tab=threats&threat=${encodeURIComponent(s.key)}`}
+            className="mt-0.5 block text-[9px] text-indigo-300/80 hover:text-indigo-200"
+          >
+            Emulation v{s.emulation_version}
+            {s.source === 'LEARNED' ? ' · AI-written' : ''} · view code
+          </Link>
+        )}
+        {s.error && (
+          <p role="alert" className="mt-0.5 text-[9px] text-[#ff8f8f]" title={s.error}>
+            Emulation error: {s.error.slice(0, 90)}
           </p>
         )}
       </li>

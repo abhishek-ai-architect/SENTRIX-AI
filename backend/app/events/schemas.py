@@ -44,7 +44,7 @@ class PaginatedEventsResponse(BaseModel):
 
 
 class SimulationScenarioRequest(BaseModel):
-    scenario: str = Field(..., description="Scenario type: BRUTE_FORCE, PORT_SCAN, RANSOMWARE, SQLI, EXFILTRATION")
+    scenario: str = Field(..., description="Threat key of an approved EVENT emulation, e.g. CREDENTIAL_STUFFING")
     intensity: str = Field("medium", description="low, medium, high")
     burst_count: int = Field(5, ge=1, le=100)
 

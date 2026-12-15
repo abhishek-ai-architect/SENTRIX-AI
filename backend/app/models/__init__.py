@@ -16,6 +16,8 @@ from app.models.report import Report
 from app.models.audit import AuditLog
 from app.models.llm_config import LLMProviderConfig
 from app.models.threat_pattern import ThreatPattern
+from app.models.threat import Emulation, EmulationRun, Threat, ThreatPipelineRun
+from app.models.notification import EmailSettings, NotificationDelivery
 
 __all__ = [
     "Base",
@@ -36,5 +38,11 @@ __all__ = [
     "AuditLog",
     "LLMProviderConfig",
     "ThreatPattern",
+    "Threat",
+    "EmailSettings",
+    "NotificationDelivery",
+    "Emulation",
+    "EmulationRun",
+    "ThreatPipelineRun",
 ]
 

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   BadgeCheck,
@@ -16,6 +16,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Swords,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { SearchInput } from '@/components/ui/SearchInput';
@@ -23,6 +24,7 @@ import { SkeletonLoader } from '@/components/ui/SkeletonLoader';
 import { api } from '@/services/api/apiClient';
 import { useAuthStore } from '@/stores/authStore';
 import type { LearnedDetection, PatternKind, PatternStatus, ThreatPattern } from '@/types';
+import { ThreatsLab } from '../threats/ThreatsLab';
 
 export const KIND_META: Record<PatternKind, { label: string; icon: React.ElementType; hint: string; tone: string }> = {
   SIGNATURE: { label: 'Signature', icon: Fingerprint, hint: 'Regex over a log field', tone: 'text-sky-300 border-sky-500/30 bg-sky-500/10' },
@@ -97,6 +99,11 @@ export const LearnedDetectionsPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [expanded, setExpanded] = useState<string | null>(null);
   const [probe, setProbe] = useState("GET /api/products?id=1'+UNION+SELECT+NULL-- sqlmap/1.8");
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') === 'threats' ? 'threats' : 'patterns';
+  const { data: threats = [] } = useQuery({ queryKey: ['threats'], queryFn: () => api.getThreats(), refetchInterval: 10000 });
+  const pendingApproval = threats.reduce((n, t) => n + t.pending_approval, 0);
+  const setTab = (t: 'patterns' | 'threats') => setParams(t === 'threats' ? { tab: 'threats' } : {}, { replace: true });
 
   const { data: summary } = useQuery({ queryKey: ['learningSummary'], queryFn: () => api.getLearningSummary(), refetchInterval: 10000 });
   const { data: patterns = [], isLoading } = useQuery({
@@ -149,10 +156,11 @@ export const LearnedDetectionsPage: React.FC = () => {
           </div>
           <p className="text-xs text-neutral-400 mt-0.5 max-w-3xl">
             Detection logic SENTRIX distilled from its trained knowledge. These patterns watch the live log stream and
-            incoming events, flag threats the moment they appear, and get sharper with every analyst verdict.
+            incoming events, flag threats the moment they appear, and get sharper with every analyst verdict. Each
+            threat also gets an AI-written attack emulation you can read, run and approve.
           </p>
         </div>
-        {user?.role === 'admin' && (
+        {user?.role === 'admin' && tab === 'patterns' && (
           <button
             type="button"
             onClick={() => relearn.mutate()}
@@ -164,6 +172,37 @@ export const LearnedDetectionsPage: React.FC = () => {
           </button>
         )}
       </div>
+      <div className="flex items-center gap-1 border-b border-white/[0.06]" role="tablist" aria-label="Learned detections views">
+        {([
+          { key: 'patterns', label: 'Detection patterns', icon: Fingerprint },
+          { key: 'threats', label: 'Threats & emulations', icon: Swords },
+        ] as const).map(({ key, label, icon: Icon }) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={tab === key}
+            onClick={() => setTab(key)}
+            className={clsx(
+              'inline-flex items-center gap-1.5 px-3 py-2 -mb-px border-b-2 text-xs font-medium transition-colors',
+              tab === key ? 'border-emerald-400 text-white' : 'border-transparent text-neutral-400 hover:text-white'
+            )}
+          >
+            <Icon className="w-3.5 h-3.5" aria-hidden />
+            {label}
+            {key === 'threats' && pendingApproval > 0 && (
+              <span className="ml-1 px-1.5 rounded-full bg-[#fbb315]/20 text-[#fdd27a] text-[10px] font-mono" title="Emulations awaiting approval">
+                {pendingApproval}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'threats' ? (
+        <ThreatsLab />
+      ) : (
+      <>
       {relearn.isSuccess && (
         <p role="status" className="text-xs text-emerald-300">
           Relearned {relearn.data.patterns} patterns from {relearn.data.documents} documents (analyst track records kept).
@@ -437,6 +476,8 @@ export const LearnedDetectionsPage: React.FC = () => {
           </div>
         )}
       </section>
+      </>
+      )}
     </div>
   );
 };

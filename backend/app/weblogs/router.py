@@ -9,8 +9,7 @@ from pydantic import BaseModel, Field
 from app.auth.dependencies import get_current_user
 from app.core.exceptions import ValidationException
 from app.models.user import User
-from app.learning.coverage import WEBLOG_REQUIREMENTS, evaluate, load_rows_default
-from app.weblogs.generator import SCENARIOS
+from app.learning.coverage import threat_coverage_default
 from app.weblogs.hub import MAX_RATE, hub
 
 router = APIRouter(prefix="/weblogs", tags=["Live Web Logs"])
@@ -31,24 +30,23 @@ class WebLogBurst(BaseModel):
 
 @router.get("/scenarios")
 async def list_scenarios(current_user: User = Depends(get_current_user)):
-    """Traffic patterns with their learned status. Attacks are only available once SENTRIX has
-    learned patterns that detect them (``learned``); ``operational`` ones are not attacks."""
-    if await hub.matcher.refresh_if_stale(force=True):
-        hub._prune_unlearned()
-    rows = await load_rows_default()
+    """Traffic patterns: one per learned threat with an approved WEB emulation. Attacks run only
+    once SENTRIX has detections for them (``learned``); ``operational`` ones are not attacks."""
+    await hub.refresh(force=True)
+    coverage = await threat_coverage_default()
     out = []
-    for s in SCENARIOS.values():
-        requirement = WEBLOG_REQUIREMENTS.get(s.key)
-        cov = evaluate(rows, requirement) if requirement else None
+    for emu in hub.emulations().values():
+        t = emu.threat
+        cov = coverage.get(emu.key)
         out.append({
-            "key": s.key, "name": s.name, "description": s.description, "category": s.category,
-            "mitre": s.mitre, "severity": s.severity, "max_rate": s.max_rate,
-            "operational": requirement is None,
-            "learned": hub.is_learned(s.key),
-            "detectable_patterns": cov.detectable if cov else 0,
-            "learned_from": cov.documents[:3] if cov else [],
+            "key": emu.key, "name": t["name"], "description": emu.description or t.get("description") or "",
+            "category": t["category"], "mitre": t.get("mitre_technique"), "severity": t["severity"],
+            "max_rate": emu.rate_per_second, "operational": emu.operational, "learned": hub.is_learned(emu.key),
+            "detectable_patterns": cov.detectable if cov else 0, "learned_from": cov.documents[:3] if cov else [],
+            "emulation_id": emu.id, "emulation_version": emu.version, "source": t.get("source"),
+            "error": hub.pool.last_error.get(emu.id),
         })
-    return out
+    return sorted(out, key=lambda s: (s["operational"], not s["learned"], s["name"]))
 
 
 @router.get("/status")
@@ -58,7 +56,7 @@ async def get_status(current_user: User = Depends(get_current_user)):
 
 @router.post("/control")
 async def control(body: WebLogControl, current_user: User = Depends(get_current_user)):
-    await hub.matcher.refresh_if_stale()
+    await hub.refresh()
     try:
         return hub.configure(running=body.running, rate_per_second=body.rate_per_second, scenarios=body.scenarios)
     except ValueError as exc:
@@ -67,7 +65,7 @@ async def control(body: WebLogControl, current_user: User = Depends(get_current_
 
 @router.post("/burst")
 async def burst(body: WebLogBurst, current_user: User = Depends(get_current_user)):
-    await hub.matcher.refresh_if_stale()
+    await hub.refresh()
     try:
         records = await hub.burst(body.scenario, body.count)
     except ValueError as exc:

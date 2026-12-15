@@ -33,9 +33,10 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-async def draft_patterns(title: str, content: str, runtime=None) -> Tuple[List[PatternDraft], Dict[str, Any]]:
+async def draft_patterns(title: str, content: str, runtime=None,
+                         catalog=None) -> Tuple[List[PatternDraft], Dict[str, Any]]:
     """Heuristic pass always; LLM pass when a model is active. Returns validated drafts + report."""
-    drafts = extract_patterns(title, content)
+    drafts = extract_patterns(title, content, catalog=catalog)
     method = "heuristic"
     llm_error: Optional[str] = None
     if runtime is not None:
@@ -44,7 +45,7 @@ async def draft_patterns(title: str, content: str, runtime=None) -> Tuple[List[P
 
         if not breaker_open(runtime):
             try:
-                drafts = dedupe(drafts + await llm_patterns(runtime, title, content))
+                drafts = dedupe(drafts + await llm_patterns(runtime, title, content, catalog))
                 method = f"heuristic+llm:{runtime.label}"
             except LLMCallError as exc:
                 record_failure(runtime, exc.kind)
@@ -62,13 +63,22 @@ async def draft_patterns(title: str, content: str, runtime=None) -> Tuple[List[P
     return accepted, report
 
 
+async def threat_ids_by_key(session: AsyncSession) -> Dict[str, str]:
+    from app.models.threat import Threat
+
+    return {k: i for k, i in (await session.execute(select(Threat.key, Threat.id))).all()}
+
+
 async def replace_document_patterns(session: AsyncSession, document_id: str,
                                     drafts: Iterable[PatternDraft]) -> int:
     """Swap a document's learned patterns, keeping the track record of ones learned again."""
-    existing = (await session.execute(
-        select(ThreatPattern).where(ThreatPattern.document_id == document_id))).scalars().all()
+    threat_ids = await threat_ids_by_key(session)
+    # Detections the Detection Engineer refined against a verified emulation are kept: they are
+    # not re-derivable from the text, and the approved emulation relies on them.
+    replaceable = (ThreatPattern.document_id == document_id) & ~ThreatPattern.learned_by.like("refine:%")
+    existing = (await session.execute(select(ThreatPattern).where(replaceable))).scalars().all()
     previous = {(p.kind, p.match_field, p.pattern.strip().lower()): p for p in existing}
-    await session.execute(delete(ThreatPattern).where(ThreatPattern.document_id == document_id))
+    await session.execute(delete(ThreatPattern).where(replaceable))
     now = _now()
     count = 0
     for d in drafts:
@@ -86,6 +96,7 @@ async def replace_document_patterns(session: AsyncSession, document_id: str,
             last_matched_at=old.last_matched_at if old else None,
             enabled_note=old.enabled_note if old else None,
             created_at=old.created_at if old else now, updated_at=now,
+            threat_id=threat_ids.get(d.threat_key or ""),
         ))
         count += 1
     return count
@@ -158,8 +169,10 @@ async def backfill_patterns(session_factory: async_sessionmaker, only_missing: b
     """Learn patterns for INDEXED documents (heuristic). ``only_missing`` skips documents that
     already have patterns (used at boot for documents trained before pattern learning existed)."""
     from app.models.knowledge import DOC_STATUS_INDEXED, KnowledgeDocument
+    from app.threats.catalog import refresh as refresh_catalog
 
     async with session_factory() as session:
+        catalog = await refresh_catalog(session)
         learned_docs = set((await session.execute(
             select(ThreatPattern.document_id).where(ThreatPattern.document_id.is_not(None)).distinct()
         )).scalars().all())
@@ -171,7 +184,7 @@ async def backfill_patterns(session_factory: async_sessionmaker, only_missing: b
     for doc_id, title, content in docs:
         if only_missing and doc_id in learned_docs:
             continue
-        drafts, _ = await draft_patterns(title, content, None)
+        drafts, _ = await draft_patterns(title, content, None, catalog)
         async with session_factory() as session:
             doc = await session.get(KnowledgeDocument, doc_id)
             if doc is None:
@@ -180,6 +193,26 @@ async def backfill_patterns(session_factory: async_sessionmaker, only_missing: b
             await session.commit()
             out[doc_id] = doc.pattern_count
     return out
+
+
+async def link_unlinked_patterns(session: AsyncSession) -> int:
+    """Link patterns learned before the threat catalogue existed to their threat, in place (no
+    re-extraction, so LLM-learned patterns and analyst track records are kept). Matches on event
+    type and ATT&CK base technique, else the first threat with that event type."""
+    from app.models.threat import Threat
+
+    threats = (await session.execute(select(Threat).where(Threat.status == "ACTIVE"))).scalars().all()
+    rows = (await session.execute(select(ThreatPattern).where(ThreatPattern.threat_id.is_(None)))).scalars().all()
+    linked = 0
+    for p in rows:
+        same_type = [t for t in threats if t.event_type == p.event_type and t.kind == "ATTACK"]
+        base = (p.mitre_technique or "").split(".")[0]
+        match = next((t for t in same_type if base and (t.mitre_technique or "").split(".")[0] == base), None) \
+            or (same_type[0] if same_type else None)
+        if match is not None:
+            p.threat_id = match.id
+            linked += 1
+    return linked
 
 
 async def relearn_all(session_factory: async_sessionmaker) -> Dict[str, Any]:

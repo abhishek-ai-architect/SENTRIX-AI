@@ -287,6 +287,9 @@ SENTRIX-AI/
        ├─── depends_on: [ postgres (ready), redis (ready), backend (ready) ]
        └─── shares volumes with backend: /app/data/faiss
 
+[ celery_notifications ]  (queue `notifications`, concurrency 2: alert e-mails only)
+       └─── depends_on: [ redis (ready), backend (ready) ]
+
 [ migrate ] (One-shot Job)
        └─── runs: alembic upgrade head -> exits 0
 
@@ -388,7 +391,7 @@ SENTRIX-AI/
 
 ### 8. `chat_sessions` & `chat_messages`
 - `chat_sessions`: `id` (UUID PK), `user_id` (UUID FK -> users.id), `title` (VARCHAR(255)), `created_at`, `updated_at`
-- `chat_messages`: `id` (UUID PK), `session_id` (UUID FK -> chat_sessions.id), `role` (`user`, `assistant`, `system`), `content` (TEXT), `citations` (JSONB), `model` (VARCHAR(64)), `created_at`
+- `chat_messages`: `id` (UUID PK), `session_id` (UUID FK -> chat_sessions.id), `role` (`user`, `assistant`, `system`), `content` (TEXT, markdown rendering of the blocks), `citations` (JSONB), `model` (VARCHAR(64)), `blocks` (JSONB, the assistant's UI blocks), `meta` (JSONB: `answers`, `reply_to` for a user's answer to a question block), `created_at` (migration `0006_assistant_reports_email`)
 
 ### 9. `reports`
 - `id` (VARCHAR(36) PK)
@@ -399,6 +402,11 @@ SENTRIX-AI/
 - `metadata_json` (JSONB NULL)
 - `created_by_id` (UUID FK -> users.id)
 - `created_at` (TIMESTAMPTZ)
+- Attack-report columns (migration `0006_assistant_reports_email`): `source` (`MANUAL`|`AUTO`, indexed), `severity`, `status`, `threat_key`, `threat_name`, `source_ips` (JSONB), `event_count`, `first_seen`, `last_seen`, `data_json` (JSONB, the structured report, see section 10.8), `updated_at`
+
+### 9a. `email_settings` & `notification_deliveries` (migration `0006_assistant_reports_email`)
+- `email_settings`: a single row (`id = "default"`): `host`, `port`, `security` (`NONE`|`STARTTLS`|`SSL`), `username`, `password_encrypted` (Fernet, same key as provider API keys), `from_email`, `from_name`, `recipients` (JSONB), `alert_severities` (JSONB, derived from `rules`: the severities with an IMMEDIATE rule), `rules` (JSONB, notification rules, migration `0007_notification_rules`, see section 10.8), `enabled`, `last_test_at`, `last_test_ok`, `last_error`, `updated_by`, `created_at`, `updated_at`
+- `notification_deliveries`: one row per alert e-mail: `incident_id`, `kind` (`INCIDENT_ALERT`|`REPEAT_ALERT`), `severity`, `status` (`SENT`|`FAILED`), `recipients`, `error`, `details` (JSONB: `attempts`; for repeats `detections`, `incidents`, `window_minutes`), `created_at` (indexed), and since `0007_notification_rules` `threat_key` (indexed), `threat_name`, `rule` (the reason shown in the e-mail); unique (`incident_id`, `kind`, `severity`), so an incident is e-mailed once per severity
 
 ### 10. `audit_logs`
 - `id` (BIGSERIAL PK)
@@ -451,20 +459,20 @@ SENTRIX-AI/
 | `/incidents` | `AppShell` | `IncidentsPage` | Incident registry & status management |
 | `/incidents/:incidentId` | `AppShell` | `IncidentDetailPage` | Incident overview, timeline, actions |
 | `/incidents/:incidentId/investigation` | `AppShell` | `InvestigationPage` | LangGraph multi-agent investigation & RAG |
-| `/assistant` | `AppShell` | `AssistantPage` | Interactive SOC AI Chat |
+| `/assistant` | `AppShell` | `AssistantPage` | SOC Assistant with generative UI: charts, incident tables, learned-attack cards, steps, and clarifying questions (choices, calendar, date range, time) |
 | `/assistant/:sessionId` | `AppShell` | `AssistantPage` | Specific chat session |
 | `/knowledge` | `AppShell` | `KnowledgePage` | Knowledge upload (PDF/DOCX/TXT/MD/paste) with live progress, train-or-draft decision, training status, pipeline stats, retrieval playground |
 | `/knowledge/graph?doc=&focus=&depth=` | `AppShell` | `KnowledgeGraphPage` | Interactive knowledge-graph explorer (2D canvas / 3D WebGL): force, clustered and circular layouts with a physics panel, entity-type legend filters, search, 1-2 hop neighbourhood focus, "Show all nodes" / Esc reset, entity & relationship inspector with source evidence, **Ask the graph** with a live agent trace, accessible table view, PNG export, full screen |
 | `/knowledge/detections` | `AppShell` | `LearnedDetectionsPage` | Detection logic learned from trained knowledge: lifecycle, KPIs, test-a-log-line, ATT&CK coverage, pattern table with confidence, hits, source document and enable/disable |
 | `/knowledge/:documentId` | `AppShell` | `KnowledgeDetailPage` | Pipeline stage stepper, metadata, extracted text, chunks, knowledge graph (entities & relationships), train/retrain |
-| `/agents` | `AppShell` | `AgentsPage` | LangGraph agent run inspector |
-| `/agents/:runId` | `AppShell` | `AgentRunDetailPage` | Agent execution steps, inputs/outputs |
-| `/reports` | `AppShell` | `ReportsPage` | Incident & executive reports |
-| `/reports/:reportId` | `AppShell` | `ReportDetailPage` | Report markdown preview & export |
+| `/agents`, `/agents/:runId` | `AppShell` | redirect | Retired Agent Workflows list; redirects to the Agent Floor (`/knowledge/agents`) |
+| `/reports?q=&from=&to=&threat=&severity=&page=&size=` | `AppShell` | `ReportsPage` | Attack reports written automatically per incident: search, date-range picker, threat and severity filters, pagination |
+| `/reports/:reportId` | `AppShell` | `ReportDetailPage` | Attack report: summary, timing, activity chart, status codes, sources, detections, highlighted log lines, recommendations; copy, Markdown, print/PDF |
 | `/settings` | `AppShell` | `SettingsLayout` -> `AiModelSettingsPage` | Multi-provider LLM configuration: provider picker, cost/capability model browser, live catalog, masked API key, Save & Test |
 | `/settings/security` | `AppShell` | `SecuritySettingsPage` | Session, MFA, and API token policies |
 | `/settings/profile` | `AppShell` | `ProfileSettingsPage` | User preferences & password change |
 | `/settings/appearance` | `AppShell` | `AppearanceSettingsPage` | Theme & accessibility preferences |
+| `/settings/email` | `AppShell` | `EmailSettingsPage` | Email notifications (admin): SMTP settings, Save & Test (saved only after the test email is delivered), current settings with masked password, edit, pause, remove, recent alert e-mails |
 | `/403` | `AppShell` | `ForbiddenPage` | Access denied state |
 | `*` | `AppShell` | `NotFoundPage` | 404 fallback |
 
@@ -686,7 +694,7 @@ Uploads, training requests and deletions are written to `audit_logs` (`KNOWLEDGE
 
 #### Delete all: events, incidents, agent runs (`app/core/purge.py`)
 
-These endpoints are for administrators only. Each needs `?confirm=DELETE ALL`, runs in one transaction, returns the deleted counts and writes an audit row. The **Delete all** buttons on `/events`, `/incidents` and `/agents` call them after a typed confirmation.
+These endpoints are for administrators only. Each needs `?confirm=DELETE ALL`, runs in one transaction, returns the deleted counts and writes an audit row. The **Delete all** buttons on `/events` and `/incidents` call them (deleting incidents also deletes their agent runs) after a typed confirmation.
 
 | Endpoint | Deletes | Keeps | Audit action |
 |---|---|---|---|
@@ -793,6 +801,67 @@ Training does not only make knowledge retrievable: it turns it into **detection 
 
 ---
 
+### 10.6 Threat Emulation Lab (`app/threats/`, `app/emulation/`, `sandbox` service)
+
+**Data model** (migration `0005`): `threats` (catalogue: key, kind ATTACK|OPERATIONAL, source SEED|LEARNED, tactic, technique, event type, doc triggers, procedure, observables, evidence), `threat_patterns.threat_id`, versioned `emulations` (DRAFT → VERIFYING → AWAITING_APPROVAL → APPROVED/REJECTED/FAILED → RETIRED; one APPROVED per threat and surface), `emulation_runs`, and `threat_pipeline_runs` (step log shown in the UI). Nothing about a threat is hardcoded: the extractor, matcher, simulators and correlation fallback (`LEARNED-<KEY>` rule) all read the catalogue.
+
+**Pipeline** (LangGraph, `pipeline.Builder`): `author → verify → (refine_detections once) → author …` up to `EMULATION_MAX_ATTEMPTS` (3). The verifier runs the code in the sandbox and checks, in order: policy, execution, telemetry schema, detection (threat recall ≥ 0.5, ≥ 1 attacker caught, false alarms ≤ 10 %; operational threats must *not* be flagged), and an optional AI-judge faithfulness score ≥ 0.6. Each failure's feedback goes back to the agent. The sandbox keeps the first `ctx.count` records; an emulation that yields more fails at execution with the number discarded, because its last stages (for example a success after a spray) would otherwise vanish silently. The judge reads an overview of every record in order (each distinct kind of record and how many) plus a sample that includes the first record of every kind, so multi-stage attacks are judged on all their stages. `ctx.benign()` returns a normal record for the emulation's own surface. The best attempt is saved with its full attempt history. Modes: `build` (training / rebuild), `rewrite` (admin instruction + automatic context), `verify` (admin hand edit, no AI changes). With no AI model, an offline template built from the threat's quoted indicators is used. Agent calls retry once on empty / cut-off JSON with a larger token budget.
+
+**Approval gate**: stored in the database (`AWAITING_APPROVAL`), not a LangGraph interrupt, so it survives restarts. `POST /emulations/{id}/approve` (admin, audited with the code's SHA-256) publishes the version and retires the previous one.
+
+**Sandbox**: `Dockerfile.sandbox` (standard library only) serves `POST /run` on the internal `sentrix_sandbox` network. Each run is a fresh `python -I child.py` with an AST policy (allow-listed imports, no `_` attributes, no `eval`/`open`/`getattr`/classes), restricted builtins and import hook, and rlimits (CPU 5 s, 768 MB, no file writes, no processes, 10 s wall clock). The container is read-only, user 65534, `cap_drop: ALL`, `no-new-privileges`, 1 GB / 64 pids. The backend fails closed when no sandbox is configured (`SANDBOX_URL`; `SANDBOX_ALLOW_LOCAL` is for tests only). Note that the sandbox container shares the internal network with the backend and worker, so it can reach their HTTP ports; emulation code itself cannot open sockets.
+
+**Simulators**: `emulation.registry` mirrors APPROVED emulations (polled like the matcher), and `RecordPool` pre-generates batches in the sandbox so the 0.25 s web-log tick never waits. A scenario is offered when an approved emulation exists and (for attacks) detections for the threat are active.
+
+### 10.7 Agent Floor: live 3D view of the training pipeline (`frontend/src/features/agentfloor/`)
+
+`/knowledge/agents` shows the four pipeline agents (Threat Analyst, Detection Engineer, Emulation Engineer, the Judge) as vinyl-toy characters in a three.js office, acting out each pipeline run step by step. Every action maps to a real step in `threat_pipeline_runs.steps`; nothing is a canned loop.
+
+```text
+pipeline steps (+ structured step.data) ─► storyboard (beats) ─► planner (per-agent tasks + world effects)
+                                                │                         │
+                                     deriveBoard (state at any beat)      ▼
+                                                              AgentActor (navigation, sit/stand, gaze, props)
+                                                                          │
+                                                              Character (jointed rig, procedural pose layers,
+                                                                         3D eyes, painted expressions)
+```
+
+- **One run per training, from the first page**: `train_document` opens the TRAINING run as soon as training starts and logs the document work into it: `READ` steps for open, chunk, embed and extract (pages, chunk count, headings, embedding model, entity samples), then `INDEX` steps for the graph merge and the published index. Discovery reuses the same run, so the floor shows the Threat Analyst reading the PDF before any threat is found.
+- **Step data**: `log_step(..., data=)` records structured facts with each step. These include threats found (DISCOVER), detections per threat (DETECT), attempt, mode and admin instruction (EMULATE), a code preview, each verification check with recall and judge score (VERIFY), missed records and added rule names (REFINE), and the version awaiting approval. Older runs without `data` are parsed from their messages.
+- **Storyboard / planner** (pure, unit-tested): a beat becomes tasks such as walk, sit, face, act, hold a prop, hand over, wait for a teammate's signal, and sustained work. A beat also has world effects: screens, sticky notes, rack LEDs, stamps and the approval tray. Handoffs are synchronised with named signals.
+- **Director** (`engine/world.ts`) has three modes. *Live* follows a running pipeline (polled every 2 s). The newest step's work stays open until the next step arrives, and playback speeds up ×1.4 to ×3 when steps queue up. *Replay* acts out a finished run from any beat; jumps rebuild the office state with `deriveBoard`. *Rest* shows the end state.
+- **Threat board**: shows every threat SENTRIX has learned (`/threats`, those with detections or learned from a document), each tagged *Ready to simulate* (approved emulation and live detections, so it appears in Logs → Traffic), *Needs approval* or *Learning*. Threats the current run discovers are left off until the analyst pins them.
+- **SOC mode** (`soc.ts`, pure and unit-tested): when no pipeline is being acted out, the office follows the live web-log stream (`/weblogs/stream`, the same feed as `/logs`). The team behaves like a SOC, with no random wandering:
+  - While traffic flows, every agent monitors from their own desk. Their screens show the live stream, the learned detections that fired, the simulated attack telemetry and the alert review queue.
+  - While logs are idle, the team holds a stand-up at the meeting table. Speakers take turns briefing from real counts (threats learned, live detections, emulations ready, approvals waiting, the last alert).
+  - When a learned detection fires, the Detection Engineer raises the alert (red alert screen, red rack beacon). The Threat Analyst walks over to triage it. The Emulation Engineer says whether it matches a red-team emulation. The Judge files it for a human: no automatic response.
+  - During a pipeline, agents not involved in the current step stay at their desks.
+- **Red team**: a fifth character, a hooded *simulated attacker*, sits at the red-team desk with a laptop and a mirrored console. A *Simulate* panel under the viewport lists the learned attacks (`/weblogs/scenarios`, `learned && !operational`) and calls `POST /weblogs/burst`. The attacker types the run on the laptop, the synthetic records stream into the feed, and the agents detect them. Attack records started from `/logs` also wake the attacker. Only approved, sandboxed emulations that produce synthetic lab telemetry can be simulated.
+- **Live narration**: the panel says which agent is working and what it is doing. It also shows *Up next* (`handover.ts`: the agent or human who takes over), every agent's live status, and a *Team channel* transcript of what the agents said, including hand-over replies such as "Got it. Writing the emulation code now."
+- **Attack report e-mails**: when an alert e-mail is sent or bounces, the Threat Analyst writes the report on screen and the Judge reviews, stamps and posts it at the *Email outbox* (camera preset *Email outbox*); the narration panel shows the dispatch in the severity's colour. See section 10.8.
+- **Knowledge library**: the bookshelf spines carry the knowledge documents' titles (amber while training, pale for drafts), with a "N documents · M trained" sign. The shelf updates live from the knowledge list.
+- **/logs entry point**: once per session (with "don't ask again"), `/logs` asks whether to stay on the raw logs or watch the agents in 3D. A header button links there at any time.
+- **Characters** are procedural: lathe-sculpted body parts, glossy clear-coat materials, canvas-textured outfits with role emblems, hair shells with strand textures, and role accessories. Body language comes from layered poses: stand/sit, gait driven by distance walked, activity, held prop, gaze and noise-driven micro-motion.
+- **Following an upload**: the upload dialog's training step links to `/knowledge/agents?doc=<id>`, which waits for that document's run and follows it live. When a run ends, a *Next step* box links each threat to `/logs?attack=<KEY>` (the traffic simulator highlights it) or to the approval review.
+- **UI**: an agent roster with live status, a 3D viewport (camera presets for the overview, threat board, library and red team, plus close-ups of every monitor, the sandbox, the approval tray and the meeting table; follow an agent; free movement: right-drag pans along the floor, scroll zooms toward the cursor, WASD/arrows walk, Q/E turn, double-click flies to a spot; the orbit target stays inside the room and the camera can't orbit behind or into the two walls; pause, 1×/2×/4×), a narration panel explaining each beat with its real data, a Stop button while a document trains (rolls the training back), and a clickable timeline that scrolls sideways without moving the page. Without WebGL the page still shows the roster, narration and timeline.
+
+### 10.8 SOC Assistant generative UI, attack reports and e-mail alerts
+
+**Assistant** (`app/assistant/`): every reply is a list of UI blocks (`text`, `callout`, `stats`, `steps`, `table`, `chart`, `incidents`, `threats`, `question`, `actions`) plus follow-up suggestions. The model is called with `json_mode=True` and the block catalogue (`blocks.SPEC`). It only chooses filters and metrics for `chart`, `incidents` and `threats`; `blocks.resolve()` fills them from the database, so SOC numbers are never invented. `context.py` adds a live SOC overview to every prompt: recent and open incidents with timing, sources and report links, the attacks SENTRIX has learned (when, from which document, detections, hits, last detection, incident count, peak hour UTC, simulatable) and breakdowns by severity, source and threat. Ambiguous questions get a `question` block (single or multiple choice, date, date range, time, date and time, text); the answer is posted back with `answers` and `reply_to` (`chat_messages.meta`). Without an LLM, or when the model's output is unusable, `compose_offline()` produces the same kinds of blocks deterministically. The frontend renders blocks with recharts (`features/assistant/AssistantBlocks.tsx`) and the shared `components/ui/DatePickers.tsx` and `Markdown.tsx`. See `skills/sentrix-soc-assistant/SKILL.md` section 5.
+
+**Attack reports** (`app/reports/auto.py`): Celery beat runs `sync_attack_reports_task` every 15 s on the default queue (`incident_followups_task` remains as an alias). It writes one report per incident (`id = auto-<incident id>`, `source = AUTO`) and rewrites it when the incident changes or the generator version (`GENERATOR`) is bumped. Reports are deterministic (no LLM call). `data_json` holds the summary, incident and threat, attack window (first and last seen, duration), counts, sources (with per-source status codes), targets, HTTP status codes, a zero-filled timeline, the learned detections that fired, up to 60 log lines with highlighted matches, and recommendations. It covers the incident's linked events plus events of the same type from the same source, from 15 minutes before the incident until its last update. `markdown_content` is the Markdown export.
+- `GET /api/v1/reports?q=&from=&to=&threat=&severity=&source=&page=&page_size=` returns `{items, total, page, page_size, pages}`; `from`/`to` filter the attack window; `q` searches title, incident, threat, IPs and content.
+- `GET /api/v1/reports/threats` returns threat facets; `GET /api/v1/reports/{id}`; `POST /api/v1/reports/generate` rebuilds an incident's report now.
+
+**E-mail alerts** (`app/notifications/`): SMTP via `smtplib` in a worker thread (`STARTTLS`, `SSL` or none). `POST /api/v1/settings/email/save-test` sends a test e-mail first and saves only if it was delivered; failures are classified (authentication, connection, timeout, TLS, refused recipient or sender) with a hint, and nothing is stored. A blank password keeps the stored one.
+
+- **Background delivery**: e-mail never runs in the API or the report worker. Beat queues `dispatch_email_alerts_task` every 20 s (expires after 19 s) on the `notifications` queue, consumed only by the `celery_notifications` service. A Redis lock (`sentrix:lock:email-alerts`, 240 s, fails open) keeps sweeps from overlapping. A sweep sends at most 10 e-mails, and a failed e-mail is retried up to 3 attempts.
+- **Rules** (`rules.py`, `email_settings.rules`, `PUT /settings/email/rules`, Settings > Email Notifications > *Notification rules*): each severity is `IMMEDIATE` (one e-mail per incident and severity), `REPEATED` (one e-mail once a threat has been detected `count` times within `window_minutes`, then quiet for `max(cooldown, window)`) or `OFF`. Defaults: CRITICAL and HIGH immediate, MEDIUM after 5 detections in 1 hour, LOW off, cooldown 60 min. Per-threat overrides, keyed by the learned threat, take precedence over the severity rule, except that with `critical_always` (default on) a CRITICAL incident is always e-mailed immediately. Repeats are grouped by learned threat (else MITRE technique, else category) and count the incidents' events in the window. Every e-mail and delivery records the rule that sent it ("MEDIUM incidents: email after 5 detections within 1 hour"). Only incidents updated after the settings were created, and in the last 24 h, are considered.
+- **E-mail design** (`template.py`), modelled on CISA's Federal Incident Notification Guidelines and NIST SP 800-61r3: subject `[TLP:AMBER] [SEVERITY] <threat> from <defanged source> · <incident>`, a hidden preheader, the SENTRIX logo (`EMAIL_LOGO_URL`) on a dark brand bar with a FIRST TLP 2.0 `TLP:AMBER` marker, and a severity colour theme (CRITICAL red, HIGH orange, MEDIUM amber, LOW blue). Sections: bottom line up front, key figures (events, sources, duration, detections), incident details (attack vector, MITRE technique, target, first and last seen), functional impact derived from the HTTP status codes (blocked, possible impact, errors), indicators of compromise with attacker IPs and URLs defanged (`198.51.100[.]7`, `hxxp`), learned detections that fired, highlighted evidence log lines, recommended actions (marked as requiring human approval), links to the incident and report (`PUBLIC_APP_URL`) and *Why you got this* with the rule. Table-based layout with inline styles; a 620 px media query stacks columns and makes buttons full width on phones. The repeat e-mail summarises the incidents and detections in the window; the test e-mail lists the rules in effect.
+- **Endpoints** (admin-only, audited unless noted): `GET /settings/email` (password masked, `rules`, `rules_summary`), `POST /settings/email/test`, `POST /settings/email/enabled`, `PUT /settings/email/rules` (404 until SMTP is configured), `GET /settings/email/preview?kind=INCIDENT_ALERT|REPEAT_ALERT|TEST&severity=` (`{subject, html, text}` from sample data; the settings page renders it in a sandboxed iframe at desktop or phone width), `GET /settings/email/deliveries`, `DELETE /settings/email`, and `GET /api/v1/notifications/activity?minutes=` (any signed-in user; recent deliveries without addresses plus new CRITICAL/HIGH reports, used by the Agent Floor).
+- **Agent Floor** (section 10.7): `useDispatchFeed` polls `/notifications/activity` every 6 s and plays only what is new since the page opened. The Threat Analyst writes the report on their monitor (TLP:AMBER header, severity band, defanged lines) and hands it to the Judge, who reviews it, stamps it and posts it into the *Email outbox* next to their desk. The envelope flies out with a severity-coloured trail (sent) or bounces back with a red pulse (failed, with the error kind). When e-mail is disabled, new CRITICAL/HIGH reports are filed on the bookshelf instead. Alerts raised during a dispatch leave the analyst and the Judge to finish it; during a pipeline run only the outbox animates.
+
 ## 11. Implementation Checklist
 
 - [x] Create project foundation & repository blueprint
@@ -816,4 +885,4 @@ Training does not only make knowledge retrievable: it turns it into **detection 
 - [ ] Verify complete single-command Docker launch and document operations
 - [x] Multi-provider LLM gateway (LiteLLM: OpenRouter, Groq, OpenAI, NVIDIA NIM, Ollama) with encrypted keys and Save & Test UI
 - [x] Knowledge upload & LightRAG-style graph RAG pipeline (PDF/DOCX/TXT/paste, train-or-draft, status tracking, Granite embeddings, entity/relation graph, dual-level retrieval)
-
+- [x] SOC Assistant generative UI (blocks, server-resolved data, clarifying questions), automatic per-incident attack reports, SMTP e-mail alerts with Save & Test

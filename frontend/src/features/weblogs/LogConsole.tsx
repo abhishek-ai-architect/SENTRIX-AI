@@ -241,7 +241,7 @@ export const LogConsole: React.FC<{
                       {r.detections.length > 1 && <span className="ml-1 text-neutral-500">+{r.detections.length - 1}</span>}
                       {r.event_id && <span className="ml-1.5 px-1 rounded bg-indigo-500/25 text-indigo-200 text-[9px] font-mono">EVENT</span>}
                     </span>
-                  ) : r.threat && r.threat.scenario !== 'ERROR_STORM' ? (
+                  ) : r.threat && r.threat.kind !== 'OPERATIONAL' ? (
                     <span className="text-[#fdd27a]/80" title="The simulator injected an attack here but no learned pattern caught it">
                       ○ undetected · {r.threat.signature}
                     </span>

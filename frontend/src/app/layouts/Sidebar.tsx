@@ -4,6 +4,7 @@ import {
   Activity,
   AlertOctagon,
   Bot,
+  Building2,
   ChevronLeft,
   ChevronRight,
   Crosshair,
@@ -17,7 +18,6 @@ import {
   Settings,
   Shield,
   Sliders,
-  Workflow,
   ScrollText,
 } from 'lucide-react';
 import { useUiStore } from '@/stores/uiStore';
@@ -56,7 +56,7 @@ export const Sidebar: React.FC = () => {
         { name: 'Knowledge Base', path: '/knowledge', icon: Library },
         { name: 'Knowledge Graph', path: '/knowledge/graph', icon: Network },
         { name: 'Learned Detections', path: '/knowledge/detections', icon: Radar },
-        { name: 'Agent Workflows', path: '/agents', icon: Workflow },
+        { name: 'Agent Floor', path: '/knowledge/agents', icon: Building2, badge: '3D' },
       ],
     },
     {

@@ -25,14 +25,17 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import settings
 from app.models.knowledge import (
+    DOC_STATUS_DRAFT,
     DOC_STATUS_FAILED,
     DOC_STATUS_INDEXED,
     DOC_STATUS_PROCESSING,
+    DOC_STATUS_QUEUED,
     KnowledgeChunk,
     KnowledgeDocument,
     KnowledgeEntity,
     KnowledgeRelation,
 )
+from app.models.threat import ThreatPipelineRun
 from app.rag.chunker import Chunk, chunk_text, embedding_text
 from app.rag.embeddings import EmbeddingModel, to_bytes
 from app.rag.extraction import (
@@ -45,6 +48,9 @@ from app.rag.extraction import (
 from app.rag.index import rebuild_from_db
 
 logger = logging.getLogger("sentrix.rag.pipeline")
+
+STAGE_CANCELLED = "CANCELLED"   # training_stage of a document whose training was stopped and rolled back
+RUN_CANCELLED = "CANCELLED"     # threat_pipeline_runs.status of a stopped training
 
 _GRAPH_LOCK_KEY = 0x5E7E1A61  # pg_advisory_xact_lock key for graph merges
 _MAX_FRAGMENTS = 60
@@ -93,6 +99,10 @@ def _relation_text(src: str, tgt: str, keywords: str, description: str) -> str:
 
 
 # ---------------------------------------------------------------- progress
+class TrainingCancelled(Exception):
+    """An administrator stopped the training; the API has already rolled its work back."""
+
+
 class ProgressReporter:
     """Writes stage/progress in short independent transactions (visible to pollers)."""
 
@@ -100,6 +110,21 @@ class ProgressReporter:
         self.session_factory = session_factory
         self.document_id = document_id
         self._last = (-1, "")
+        #: training_started_at of this training: a stop (or a newer training) changes it.
+        self.token: Optional[datetime] = None
+
+    def owns(self, doc: Optional[KnowledgeDocument]) -> bool:
+        return doc is not None and doc.status == DOC_STATUS_PROCESSING and doc.training_started_at == self.token
+
+    async def check(self, session: Optional[AsyncSession] = None) -> None:
+        """Raise TrainingCancelled if an administrator stopped this training."""
+        if session is not None:
+            doc = await session.get(KnowledgeDocument, self.document_id, populate_existing=True)
+            if not self.owns(doc):
+                raise TrainingCancelled()
+            return
+        async with self.session_factory() as fresh:
+            await self.check(fresh)
 
     async def __call__(self, stage: str, progress: int, **fields: Any) -> None:
         progress = max(0, min(100, int(progress)))
@@ -110,6 +135,8 @@ class ProgressReporter:
             doc = await session.get(KnowledgeDocument, self.document_id)
             if doc is None:
                 raise PipelineError("Document was deleted during training")
+            if self.token is not None and not self.owns(doc):
+                raise TrainingCancelled()
             doc.training_stage = stage
             doc.training_progress = progress
             for key, value in fields.items():
@@ -292,13 +319,24 @@ async def train_document(
             doc = await session.get(KnowledgeDocument, document_id)
             if doc is None:
                 raise PipelineError("Document not found")
+            if doc.training_stage == STAGE_CANCELLED:
+                logger.info("Training of %s was stopped before it started", document_id)
+                return {"document_id": document_id, "status": "CANCELLED"}
             title, content = doc.title, doc.content
             doc.status = DOC_STATUS_PROCESSING
             doc.training_stage = "CHUNKING"
             doc.training_progress = 5
             doc.training_error = None
             doc.training_started_at = _now()
+            doc_facts = {"phase": "open", "document": title[:200], "source_type": doc.source_type,
+                         "pages": doc.page_count, "chars": len(content or "")}
             await session.commit()
+            report.token = doc.training_started_at
+
+        # The pipeline run starts with the document itself, so the Agent Floor can show the Threat
+        # Analyst reading it (chunk, embed, extract) before any threat is discovered.
+        run_id = await _open_training_run(session_factory, document_id, doc_facts)
+        step = _RunLogger(session_factory, run_id)
 
         # 1. Chunking -------------------------------------------------------------
         chunks: List[Chunk] = await asyncio.to_thread(
@@ -310,6 +348,10 @@ async def train_document(
             raise PipelineError(
                 f"Document too large ({total_tokens} tokens > {settings.RAG_MAX_DOCUMENT_TOKENS} limit)")
         chunk_ids = [c.chunk_id(document_id) for c in chunks]
+        headings = list(dict.fromkeys(c.heading for c in chunks if getattr(c, "heading", None)))[:6]
+        await step("READ", "done", f"Split into {len(chunks)} chunk(s) ({total_tokens} tokens)",
+                   {"phase": "chunk", "chunks": len(chunks), "tokens": total_tokens,
+                    "headings": [h[:80] for h in headings]})
         await report("EMBEDDING", 15)
 
         # 2. Chunk embeddings (batched, progress per batch) ---------------------------
@@ -320,6 +362,8 @@ async def train_document(
         for i in range(0, len(texts), batch):
             vectors.extend(await asyncio.to_thread(model.embed_documents, texts[i:i + batch]))
             await report("EMBEDDING", 15 + int(25 * min(1.0, (i + batch) / len(texts))))
+        await step("READ", "done", f"Embedded {len(vectors)} chunk(s) with {model.model_name}",
+                   {"phase": "embed", "chunks": len(vectors), "model": model.model_name})
 
         # 3. Entity & relation extraction -------------------------------------------
         runtime = None
@@ -338,6 +382,13 @@ async def train_document(
             [c.content for c in chunks], title, runtime=runtime,
             concurrency=settings.RAG_EXTRACTION_CONCURRENCY, progress_cb=on_extract)
 
+        n_ent = sum(len(e.entities) for e in extractions)
+        n_rel = sum(len(e.relations) for e in extractions)
+        sample = list(dict.fromkeys(ent.name for e in extractions for ent in e.entities))[:8]
+        await step("READ", "done", f"Extracted {n_ent} entities and {n_rel} relationships ({method})",
+                   {"phase": "extract", "entities": n_ent, "relations": n_rel, "method": method,
+                    "sample": [x[:48] for x in sample]})
+
         # 3b. Threat-pattern learning: turn the document into validated detection logic -----
         await report("LEARNING", 81)
         learn_runtime = runtime
@@ -348,12 +399,16 @@ async def train_document(
             learn_runtime = None if resolved.is_offline else resolved
         from app.learning.store import draft_patterns, replace_document_patterns
 
-        pattern_drafts, learning_report = await draft_patterns(title, content, learn_runtime)
+        await report.check()
+        run_id, catalog = await _discover_threats(session_factory, document_id, title, content, learn_runtime,
+                                                  run_id=run_id, guard=report)
+        pattern_drafts, learning_report = await draft_patterns(title, content, learn_runtime, catalog)
         await report("GRAPH", 84)
 
         # 4. Persist chunks + merge graph (single transaction, advisory lock) ---------
         async with session_factory() as session:
             await _acquire_graph_lock(session)
+            await report.check(session)  # under the graph lock: a stop cannot interleave with the merge
             await remove_document_contribution(session, document_id)
             now = _now()
             for chunk, cid, vec in zip(chunks, chunk_ids, vectors):
@@ -379,9 +434,14 @@ async def train_document(
             doc.training_stage = "INDEXING"
             doc.training_progress = 92
             await session.commit()
+        await step("INDEX", "done",
+                   f"Knowledge graph updated: {n_entities} node(s), {n_relations} edge(s), {n_patterns} detection pattern(s)",
+                   {"phase": "graph", "entities": n_entities, "relations": n_relations, "patterns": n_patterns})
 
         # 5. Publish the retrieval index (includes this doc before it flips to INDEXED)
         async with session_factory() as session:
+            await _acquire_graph_lock(session)
+            await report.check(session)
             index = await rebuild_from_db(session, include_document_ids=[document_id])
             doc = await session.get(KnowledgeDocument, document_id)
             doc.status = DOC_STATUS_INDEXED
@@ -391,6 +451,11 @@ async def train_document(
             doc.trained_at = _now()
             doc.faiss_index_version = index.version[:64]
             await session.commit()
+        await step("INDEX", "done", "Indexed: the document is now retrievable by every agent",
+                   {"phase": "index", "chunks": len(chunks)})
+
+        # 6. Threat Emulation Lab: record the detections, then build emulations in the background
+        learning_report["pipeline_run_id"] = await _start_emulation(session_factory, run_id, document_id)
 
         elapsed = round(time.perf_counter() - started, 2)
         logger.info("Trained document %s: %d chunks, %d entities, %d relations, %d patterns via %s in %.2fs",
@@ -399,9 +464,13 @@ async def train_document(
                 "entities": n_entities, "relations": n_relations, "patterns": n_patterns,
                 "learning": learning_report, "extraction_method": method,
                 "embedding_model": model.model_name, "seconds": elapsed}
+    except TrainingCancelled:
+        logger.info("Training of %s stopped by an administrator; its work was rolled back", document_id)
+        return {"document_id": document_id, "status": "CANCELLED"}
     except Exception as exc:
         message = str(exc) if isinstance(exc, PipelineError) else f"{exc.__class__.__name__}: {exc}"
         logger.exception("Training failed for document %s", document_id)
+        await _fail_pipeline_runs(session_factory, document_id, message)
         try:
             async with session_factory() as session:
                 doc = await session.get(KnowledgeDocument, document_id)
@@ -414,6 +483,154 @@ async def train_document(
         except Exception:  # pragma: no cover - DB unavailable
             logger.exception("Could not record training failure for %s", document_id)
         return {"document_id": document_id, "status": DOC_STATUS_FAILED, "error": message}
+
+
+class _RunLogger:
+    """Appends a step to the training run in its own short transaction (visible to pollers).
+    Logging must never break training, so failures are only logged."""
+
+    def __init__(self, session_factory: async_sessionmaker, run_id: Optional[str]):
+        self.session_factory = session_factory
+        self.run_id = run_id
+
+    async def __call__(self, stage: str, status: str, message: str, data: Optional[Dict[str, Any]] = None) -> None:
+        if not self.run_id:
+            return
+        try:
+            from app.emulation import service as emu_svc
+
+            async with self.session_factory() as session:
+                run = await session.get(ThreatPipelineRun, self.run_id)
+                if run is None or run.status == RUN_CANCELLED:
+                    return
+                emu_svc.log_step(run, stage, status, message, data=data)
+                await session.commit()
+        except Exception:  # pragma: no cover - DB hiccup
+            logger.exception("Could not log %s step for run %s", stage, self.run_id)
+
+
+async def _open_training_run(session_factory: async_sessionmaker, document_id: str,
+                             facts: Dict[str, Any]) -> Optional[str]:
+    try:
+        from app.emulation import service as emu_svc
+
+        async with session_factory() as session:
+            run = await emu_svc.new_run(session, "TRAINING", document_id=document_id)
+            pages = f", {facts['pages']} page(s)" if facts.get("pages") else ""
+            emu_svc.log_step(run, "READ", "running",
+                             f"Threat Analyst opened \"{facts.get('document', 'the document')}\"{pages}",
+                             data={k: v for k, v in facts.items() if v is not None})
+            await session.commit()
+            return run.id
+    except Exception:  # pragma: no cover - never fail training for the timeline
+        logger.exception("Could not open the training run for %s", document_id)
+        return None
+
+
+async def _discover_threats(session_factory: async_sessionmaker, document_id: str, title: str, content: str,
+                            runtime, run_id: Optional[str] = None,
+                            guard: Optional[ProgressReporter] = None) -> Tuple[Optional[str], Any]:
+    """Threat Analyst: find the attack techniques the document teaches. New ones become LEARNED
+    threats (their detections go live once validated); returns the pipeline run and catalogue."""
+    from app.emulation import service as emu_svc
+    from app.threats.catalog import refresh as refresh_catalog
+
+    async with session_factory() as session:
+        run = await session.get(ThreatPipelineRun, run_id) if run_id else None
+        if run is None:
+            run = await emu_svc.new_run(session, "TRAINING", document_id=document_id)
+        run_id = run.id
+        catalog = await refresh_catalog(session)
+        emu_svc.log_step(run, "DISCOVER", "running", "Threat Analyst is looking for attack techniques"
+                         + ("" if runtime else " (offline: known threats only)"))
+        await session.commit()
+    discovered: List[Dict[str, Any]] = []
+    note = ""
+    analyst = "ok" if runtime is not None else "offline"
+    if runtime is not None:
+        from app.emulation.agents import AgentError, agent_label, discover_threats
+
+        try:
+            discovered = await discover_threats(runtime, title, content, catalog)
+        except AgentError as exc:
+            note = f" (Threat Analyst unavailable: {exc}; known threats only)"
+            analyst = f"unavailable: {str(exc)[:160]}"
+        except Exception as exc:  # never fail training because discovery failed
+            note = f" (Threat Analyst failed: {exc.__class__.__name__}; known threats only)"
+            analyst = f"failed: {exc.__class__.__name__}"
+    async with session_factory() as session:
+        if guard is not None:
+            await guard.check(session)  # a stop during the (long) AI call: write nothing
+        learned_by = f"threat-analyst:{runtime.label}" if runtime is not None else "heuristic"
+        new_keys, updated = await emu_svc.upsert_discovered(session, discovered, document_id, title, learned_by)
+        catalog = await refresh_catalog(session)
+        run = await session.get(ThreatPipelineRun, run_id)
+        parts = []
+        if new_keys:
+            parts.append(f"new threat(s) learned: {', '.join(new_keys)}")
+        if updated:
+            parts.append(f"known threat(s) described: {', '.join(updated)}")
+        emu_svc.log_step(run, "DISCOVER", "done", ("; ".join(parts) or "no attack techniques recognised by the AI") + note,
+                         data={"new": list(new_keys), "known": list(updated), "document": title[:200],
+                               "names": {d.get("key"): d.get("name") for d in discovered if d.get("key")}})
+        run.summary = {**(run.summary or {}), "new_threats": new_keys, "known_threats": updated, "analyst": analyst}
+        await session.commit()
+    return run_id, catalog
+
+
+async def _start_emulation(session_factory: async_sessionmaker, run_id: Optional[str], document_id: str) -> Optional[str]:
+    if not run_id:
+        return None
+    from sqlalchemy import func
+
+    from app.emulation import service as emu_svc
+    from app.models.threat import Threat
+    from app.models.threat_pattern import ThreatPattern
+
+    async with session_factory() as session:
+        run = await session.get(ThreatPipelineRun, run_id)
+        if run is None or run.status == RUN_CANCELLED:
+            return None
+        rows = (await session.execute(
+            select(Threat.id, Threat.key, func.count(ThreatPattern.id))
+            .join(ThreatPattern, ThreatPattern.threat_id == Threat.id)
+            .where(ThreatPattern.document_id == document_id, ThreatPattern.status == "ACTIVE")
+            .group_by(Threat.id, Threat.key))).all()
+        new_keys = set((run.summary or {}).get("new_threats") or [])
+        new_ids = [i for (i,) in (await session.execute(select(Threat.id).where(Threat.key.in_(new_keys)))).all()] \
+            if new_keys else []
+        detail = ", ".join(f"{k} ({n})" for _, k, n in rows) or "none"
+        emu_svc.log_step(run, "DETECT", "done", f"Detections validated and live: {detail}",
+                         data={"threats": [{"key": k, "count": int(n)} for _, k, n in rows]})
+        run.summary = {**(run.summary or {}), "threat_ids": sorted({r[0] for r in rows} | set(new_ids))}
+        await session.commit()
+    try:
+        from app.workers.tasks import build_emulations_task
+
+        build_emulations_task.delay(run_id)
+    except Exception as exc:  # broker down: leave a visible, retryable state
+        async with session_factory() as session:
+            run = await session.get(ThreatPipelineRun, run_id)
+            emu_svc.log_step(run, "EMULATE", "failed", f"Could not queue the emulation build: {exc.__class__.__name__}")
+            run.status = "FAILED"
+            await session.commit()
+    return run_id
+
+
+async def _fail_pipeline_runs(session_factory: async_sessionmaker, document_id: str, message: str) -> None:
+    try:
+        from app.emulation import service as emu_svc
+
+        async with session_factory() as session:
+            runs = (await session.execute(select(ThreatPipelineRun).where(
+                ThreatPipelineRun.document_id == document_id,
+                ThreatPipelineRun.status == "RUNNING"))).scalars().all()
+            for run in runs:
+                emu_svc.log_step(run, "FAILED", "failed", f"Training failed: {message[:300]}")
+                run.status = "FAILED"
+            await session.commit()
+    except Exception:  # pragma: no cover
+        logger.exception("Could not mark pipeline runs failed for %s", document_id)
 
 
 async def delete_all_documents(session_factory: async_sessionmaker) -> Dict[str, int]:
@@ -442,6 +659,90 @@ async def delete_all_documents(session_factory: async_sessionmaker) -> Dict[str,
     async with session_factory() as session:
         await rebuild_from_db(session)
     return counts
+
+
+async def stop_training(document_id: str, session_factory: async_sessionmaker, by: str) -> Dict[str, Any]:
+    """Stop a document's training and undo everything it did.
+
+    The rollback happens here, immediately (so it works even if the worker died). The worker
+    checks its token at every step and under the graph lock, so it cannot write after this.
+    Undone: chunks and embeddings, the document's graph contribution, its learned detections,
+    threats first learned by this training, their emulations, its evidence on known threats and
+    any unapproved emulation the run built. The document goes back to an untrained draft and the
+    pipeline run is kept, marked CANCELLED, as the audit trail.
+    """
+    from app.emulation import service as emu_svc
+    from app.models.threat import Emulation, Threat
+    from app.models.threat_pattern import ThreatPattern
+
+    removed: Dict[str, Any] = {}
+    async with session_factory() as session:
+        await _acquire_graph_lock(session)
+        doc = await session.get(KnowledgeDocument, document_id)
+        if doc is None:
+            raise PipelineError("Document not found")
+        # FOR UPDATE: the emulation build locks the run before it writes, so a stop and a write never interleave
+        runs = (await session.execute(select(ThreatPipelineRun).where(
+            ThreatPipelineRun.document_id == document_id, ThreatPipelineRun.status == "RUNNING").with_for_update())).scalars().all()
+        training = doc.status in (DOC_STATUS_QUEUED, DOC_STATUS_PROCESSING)
+        if not training and not runs:
+            raise PipelineError("This document is not being trained")
+
+        new_keys: List[str] = []
+        emulation_ids: List[str] = []
+        for run in runs:
+            new_keys += list((run.summary or {}).get("new_threats") or [])
+            emulation_ids += list((run.summary or {}).get("emulation_ids") or [])
+        # unapproved emulations this run built (for threats that stay)
+        n_emus = 0
+        if emulation_ids:
+            res = await session.execute(delete(Emulation).where(
+                Emulation.id.in_(emulation_ids), Emulation.status != "APPROVED"))
+            n_emus = res.rowcount or 0
+        # threats this training discovered (cascades their emulations and runs)
+        gone_threats: List[str] = []
+        if new_keys:
+            rows = (await session.execute(select(Threat).where(
+                Threat.key.in_(new_keys), Threat.first_document_id == document_id, Threat.source == "LEARNED"))).scalars().all()
+            for t in rows:
+                gone_threats.append(t.key)
+                await session.delete(t)
+        # the document's evidence on threats that stay
+        for t in (await session.execute(select(Threat))).scalars().all():
+            ev = [e for e in (t.evidence or []) if e.get("document_id") != document_id]
+            if len(ev) != len(t.evidence or []):
+                t.evidence = ev
+        # learned detections (including detections refined during the emulation build)
+        res = await session.execute(delete(ThreatPattern).where(ThreatPattern.document_id == document_id))
+        n_patterns = res.rowcount or 0
+        n_ent, n_rel = await remove_document_contribution(session, document_id)
+
+        removed = {"threats": gone_threats, "emulations": n_emus, "detections": n_patterns,
+                   "entities": n_ent, "relations": n_rel}
+        for run in runs:
+            run.status = RUN_CANCELLED
+            emu_svc.log_step(run, "CANCELLED", "done",
+                             f"Training stopped by {by}: every change was rolled back"
+                             + (f" (removed threats: {', '.join(gone_threats)})" if gone_threats else ""),
+                             data={"by": by, **removed})
+        removed["runs"] = [r.id for r in runs]
+
+        doc.status = DOC_STATUS_DRAFT
+        doc.training_stage = STAGE_CANCELLED
+        doc.training_progress = 0
+        doc.training_error = None
+        doc.training_started_at = None   # invalidates the worker's token
+        doc.is_embedded = False
+        doc.chunk_count = 0
+        doc.entity_count = 0
+        doc.relation_count = 0
+        doc.pattern_count = 0
+        doc.trained_at = None
+        await session.commit()
+    async with session_factory() as session:
+        await rebuild_from_db(session)
+    logger.info("Training of %s stopped by %s and rolled back: %s", document_id, by, removed)
+    return removed
 
 
 async def delete_document(document_id: str, session_factory: async_sessionmaker) -> None:

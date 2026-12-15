@@ -8,7 +8,6 @@ import { useAuthStore } from '../src/stores/authStore';
 import { useNotificationStore } from '../src/stores/notificationStore';
 import { EventsPage } from '../src/features/events/EventsPage';
 import { IncidentsPage } from '../src/features/incidents/IncidentsPage';
-import { AgentsPage } from '../src/features/agents/AgentsPage';
 
 const empty = { items: [], total: 3, page: 1, page_size: 20, total_pages: 1 };
 
@@ -56,13 +55,6 @@ describe('Delete all', () => {
     renderPage(<IncidentsPage />, 'admin');
     await confirmWipe();
     await waitFor(() => expect(incidents).toHaveBeenCalledTimes(1));
-  });
-
-  it('wipes agent runs', async () => {
-    const runs = vi.spyOn(api, 'deleteAllAgentRuns').mockResolvedValue({ agent_runs: 7 });
-    renderPage(<AgentsPage />, 'admin');
-    await confirmWipe();
-    await waitFor(() => expect(runs).toHaveBeenCalledTimes(1));
   });
 
   it('shows the server error and keeps the dialog open', async () => {

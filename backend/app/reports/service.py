@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import List, Optional
 import uuid
-from sqlalchemy import select
+from sqlalchemy import Text, and_, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundException
@@ -17,6 +17,45 @@ class ReportService:
         stmt = select(Report).order_by(Report.created_at.desc())
         result = await db.execute(stmt)
         return list(result.scalars().all())
+
+    @staticmethod
+    async def search_reports(db: AsyncSession, *, date_from=None, date_to=None, q: Optional[str] = None,
+                             threat: Optional[str] = None, severity: Optional[str] = None, source: Optional[str] = None,
+                             page: int = 1, page_size: int = 20):
+        """Filter by attack time (first/last seen, else creation), text, threat and severity."""
+        conds = []
+        seen_start = func.coalesce(Report.first_seen, Report.created_at)
+        seen_end = func.coalesce(Report.last_seen, Report.created_at)
+        if date_from is not None:
+            conds.append(seen_end >= date_from)
+        if date_to is not None:
+            conds.append(seen_start <= date_to)
+        if threat:
+            conds.append(or_(Report.threat_key == threat, Report.threat_name == threat))
+        if severity:
+            conds.append(Report.severity.in_([s.strip().upper() for s in severity.split(",") if s.strip()]))
+        if source:
+            conds.append(Report.source == source.upper())
+        if q:
+            like = f"%{q.strip()}%"
+            conds.append(or_(Report.title.ilike(like), Report.incident_id.ilike(like), Report.threat_name.ilike(like),
+                             Report.threat_key.ilike(like), cast(Report.source_ips, Text).ilike(like),
+                             Report.markdown_content.ilike(like)))
+        where = and_(*conds) if conds else True
+        total = (await db.execute(select(func.count()).select_from(Report).where(where))).scalar_one()
+        rows = (await db.execute(
+            select(Report).where(where).order_by(seen_end.desc(), Report.created_at.desc())
+            .offset((page - 1) * page_size).limit(page_size)
+        )).scalars().all()
+        return list(rows), int(total)
+
+    @staticmethod
+    async def threat_facets(db: AsyncSession):
+        rows = (await db.execute(
+            select(Report.threat_key, Report.threat_name, func.count()).where(Report.threat_key.isnot(None))
+            .group_by(Report.threat_key, Report.threat_name).order_by(func.count().desc())
+        )).all()
+        return [{"key": k, "name": n or k, "reports": c} for k, n, c in rows]
 
     @staticmethod
     async def get_report(db: AsyncSession, report_id: str) -> Report:

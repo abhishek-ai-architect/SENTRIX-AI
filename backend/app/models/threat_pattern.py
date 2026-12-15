@@ -63,3 +63,6 @@ class ThreatPattern(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     enabled_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     is_builtin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Which threat in the catalogue this pattern detects (set by the extractor)
+    threat_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("threats.id", ondelete="SET NULL"), index=True, nullable=True)

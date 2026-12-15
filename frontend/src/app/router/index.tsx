@@ -48,14 +48,11 @@ const KnowledgeGraphPage = lazy(() =>
 const LearnedDetectionsPage = lazy(() =>
   import('@/features/knowledge/detections/LearnedDetectionsPage').then((m) => ({ default: m.LearnedDetectionsPage }))
 );
+const AgentFloorPage = lazy(() =>
+  import('@/features/agentfloor/AgentFloorPage').then((m) => ({ default: m.AgentFloorPage }))
+);
 const KnowledgeDetailPage = lazy(() =>
   import('@/features/knowledge/KnowledgeDetailPage').then((m) => ({ default: m.KnowledgeDetailPage }))
-);
-const AgentsPage = lazy(() =>
-  import('@/features/agents/AgentsPage').then((m) => ({ default: m.AgentsPage }))
-);
-const AgentRunDetailPage = lazy(() =>
-  import('@/features/agents/AgentRunDetailPage').then((m) => ({ default: m.AgentRunDetailPage }))
 );
 const ReportsPage = lazy(() =>
   import('@/features/reports/ReportsPage').then((m) => ({ default: m.ReportsPage }))
@@ -77,6 +74,9 @@ const ProfileSettingsPage = lazy(() =>
 );
 const AppearanceSettingsPage = lazy(() =>
   import('@/features/settings/AppearanceSettingsPage').then((m) => ({ default: m.AppearanceSettingsPage }))
+);
+const EmailSettingsPage = lazy(() =>
+  import('@/features/settings/EmailSettingsPage').then((m) => ({ default: m.EmailSettingsPage }))
 );
 const ForbiddenPage = lazy(() =>
   import('@/features/error/ForbiddenPage').then((m) => ({ default: m.ForbiddenPage }))
@@ -239,6 +239,14 @@ export const router = createBrowserRouter([
         ),
       },
       {
+        path: '/knowledge/agents',
+        element: (
+          <SuspenseWrapper>
+            <AgentFloorPage />
+          </SuspenseWrapper>
+        ),
+      },
+      {
         path: '/knowledge/:documentId',
         element: (
           <SuspenseWrapper>
@@ -246,22 +254,9 @@ export const router = createBrowserRouter([
           </SuspenseWrapper>
         ),
       },
-      {
-        path: '/agents',
-        element: (
-          <SuspenseWrapper>
-            <AgentsPage />
-          </SuspenseWrapper>
-        ),
-      },
-      {
-        path: '/agents/:runId',
-        element: (
-          <SuspenseWrapper>
-            <AgentRunDetailPage />
-          </SuspenseWrapper>
-        ),
-      },
+      // The Agent Workflows list was retired: the Agent Floor shows the team's work.
+      { path: '/agents', element: <Navigate to="/knowledge/agents" replace /> },
+      { path: '/agents/:runId', element: <Navigate to="/knowledge/agents" replace /> },
       {
         path: '/reports',
         element: (
@@ -324,6 +319,14 @@ export const router = createBrowserRouter([
             element: (
               <SuspenseWrapper>
                 <AppearanceSettingsPage />
+              </SuspenseWrapper>
+            ),
+          },
+          {
+            path: 'email',
+            element: (
+              <SuspenseWrapper>
+                <EmailSettingsPage />
               </SuspenseWrapper>
             ),
           },

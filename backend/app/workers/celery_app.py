@@ -19,10 +19,22 @@ celery_app.conf.update(
     task_track_started=True,
     task_time_limit=300,
     worker_concurrency=4,
+    task_routes={"app.workers.tasks.dispatch_email_alerts_task": {"queue": "notifications"}},
     beat_schedule={
         "clean-expired-sessions-every-hour": {
             "task": "app.workers.tasks.clean_expired_sessions_task",
             "schedule": crontab(minute=0),
+        },
+        "attack-reports-every-15s": {
+            "task": "app.workers.tasks.sync_attack_reports_task",
+            "schedule": 15.0,
+            "options": {"expires": 14},
+        },
+        # its own queue and worker (compose: celery_notifications); runs after the reports it links to
+        "email-alerts-every-20s": {
+            "task": "app.workers.tasks.dispatch_email_alerts_task",
+            "schedule": 20.0,
+            "options": {"queue": "notifications", "expires": 19},
         },
         "periodic-simulated-event-every-15s": {
             "task": "app.workers.tasks.simulate_events_task",

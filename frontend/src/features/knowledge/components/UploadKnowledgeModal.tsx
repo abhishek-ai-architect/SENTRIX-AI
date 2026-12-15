@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
+  Building2,
   CheckCircle2,
   FileText,
   FileUp,
@@ -15,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { clsx } from 'clsx';
+import { Link } from 'react-router-dom';
 import { PremiumButton } from '@/components/ui/PremiumButton';
 import { PremiumModal } from '@/components/ui/PremiumModal';
 import { api } from '@/services/api/apiClient';
@@ -28,6 +30,7 @@ import {
   validateFile,
 } from '../knowledgeUi';
 import { TrainingStepper } from './TrainingProgress';
+import { StopTrainingButton } from './StopTrainingButton';
 
 type Step = 'form' | 'uploading' | 'decision' | 'training';
 type SourceMode = 'file' | 'text';
@@ -178,7 +181,7 @@ export const UploadKnowledgeModal: React.FC<UploadKnowledgeModalProps> = ({
         : 'Upload threat research, findings or playbooks as PDF, Word, text, or paste text directly.';
 
   return (
-    <PremiumModal isOpen={isOpen} onClose={handleClose} title={headerTitle} description={headerDescription} maxWidth="2xl">
+    <PremiumModal isOpen={isOpen} onClose={handleClose} title={headerTitle} description={headerDescription} maxWidth={step === 'training' ? '4xl' : '3xl'}>
       <AnimatePresence mode="wait">
         {/* ------------------------------------------------------------- FORM */}
         {step === 'form' && (
@@ -534,6 +537,25 @@ export const UploadKnowledgeModal: React.FC<UploadKnowledgeModalProps> = ({
             <TrainingStepper
               doc={liveDoc ?? { ...result.document, status: 'QUEUED', training_stage: 'QUEUED', training_progress: 0 }}
             />
+            <Link
+              to={`/knowledge/agents?doc=${encodeURIComponent(result.document.id)}`}
+              onClick={handleClose}
+              className="group flex items-center gap-3 rounded-xl border border-indigo-500/30 bg-gradient-to-r from-indigo-500/[0.12] to-sky-500/[0.06] px-3.5 py-3 hover:border-indigo-400/60 transition-colors"
+            >
+              <span className="relative w-9 h-9 rounded-lg bg-indigo-500/20 grid place-items-center shrink-0">
+                <Building2 className="w-[18px] h-[18px] text-indigo-200" />
+                {liveDoc?.status !== 'INDEXED' && liveDoc?.status !== 'FAILED' && (
+                  <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#ff5f57] ring-2 ring-[#151924] animate-pulse" aria-hidden />
+                )}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13px] font-semibold text-white">Watch the agents work on it live</span>
+                <span className="block text-[11px] text-neutral-400">
+                  3D office: reading the document, pinning threats, writing detections and emulation code, sandbox tests and retries.
+                </span>
+              </span>
+              <span className="text-indigo-300 text-sm transition-transform group-hover:translate-x-0.5" aria-hidden>→</span>
+            </Link>
             {liveDoc?.status === 'INDEXED' && (
               <motion.div
                 initial={{ opacity: 0, y: 4 }}
@@ -553,6 +575,9 @@ export const UploadKnowledgeModal: React.FC<UploadKnowledgeModalProps> = ({
               </motion.div>
             )}
             <div className="flex justify-end gap-2">
+              {(!liveDoc || liveDoc.status === 'QUEUED' || liveDoc.status === 'PROCESSING') && (
+                <StopTrainingButton documentId={result.document.id} title={result.document.title} size="md" className="mr-auto" onStopped={handleClose} />
+              )}
               {liveDoc?.status === 'FAILED' && (
                 <PremiumButton variant="outline" onClick={() => train.mutate(result.document.id)} isLoading={train.isPending}>
                   Retry training

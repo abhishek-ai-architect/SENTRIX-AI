@@ -118,6 +118,19 @@ describe('log encoding', () => {
 });
 
 describe('LiveLogsPage', () => {
+  it('asks once per session whether to watch the logs or the 3D agents', async () => {
+    sessionStorage.clear();
+    localStorage.clear();
+    setup();
+    const dialog = await screen.findByText('How do you want to watch?');
+    expect(dialog).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Watch the agents work \(3D\)/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Watch the agents \(3D\)/ })).toHaveAttribute('href', '/knowledge/agents');
+    fireEvent.click(screen.getByRole('button', { name: /See live logs here/ }));
+    await waitFor(() => expect(screen.queryByText('How do you want to watch?')).not.toBeInTheDocument());
+    expect(sessionStorage.getItem('sentrix.logs.watchPrompt')).toBe('1');
+  });
+
   it('streams colour-coded rows, KPIs and live batches', async () => {
     const { emit } = setup();
     await waitFor(() => expect(rows()).toHaveLength(4));

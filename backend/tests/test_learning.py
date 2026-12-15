@@ -9,8 +9,8 @@ from app.learning.llm import parse_llm_detections
 from app.learning.matcher import PatternMatcher, confidence
 from app.learning.normalize import record_fields
 from app.learning.validation import validate, validate_all
-from app.weblogs.generator import SCENARIOS, WebTrafficGenerator
-from app.weblogs.hub import SECURITY_SCENARIOS
+from app.weblogs.generator import WebTrafficGenerator
+from tests.emulation_support import SEED_EMULATIONS, attack_records, seed_records
 
 
 def _rows(drafts, prefix="p"):
@@ -32,14 +32,16 @@ def seeded_docs():
     return [(d["title"], d["content"]) for d in DEFAULT_KNOWLEDGE_DOCUMENTS]
 
 
-def replay(m, scenario, n=200, seed=9, step=0.2):
-    gen = WebTrafficGenerator(seed=seed)
+def replay(m, threat_key, n=200, seed=9, step=0.2, own=False):
+    """Share of the threat's seed-emulation attack records the matcher flags (``own``: by
+    patterns linked to that threat)."""
+    records = attack_records(threat_key, "WEB", count=n, seed=seed)
     hits = 0
-    for i in range(n):
-        r = gen.scenario(scenario)
-        if m.match(record_fields(r), source=r["client_ip"], now=i * step):
+    for i, r in enumerate(records):
+        dets = m.match(record_fields(r), source=r["client_ip"], now=i * step)
+        if dets and (not own or any(d.threat_key == threat_key for d in dets)):
             hits += 1
-    return hits / n
+    return hits / len(records)
 
 
 def test_seeded_brute_force_document_yields_threshold_signatures_and_watchlist():
@@ -85,7 +87,7 @@ def test_validation_rejects_unsafe_or_noisy_detections():
 
 def test_seeded_knowledge_detects_its_attacks_and_stays_quiet_on_shoppers():
     m = learn(*seeded_docs())
-    assert replay(m, "SQLI_PROBE") == 1.0
+    assert replay(m, "SQL_INJECTION", own=True) == 1.0
     # The seeded corpus covers network port scans (T1046), not web vulnerability scanners.
     assert replay(m, "WEB_SCANNER") == 0.0
     assert replay(m, "CREDENTIAL_STUFFING") > 0.8  # thresholds need a few attempts per source
@@ -94,17 +96,19 @@ def test_seeded_knowledge_detects_its_attacks_and_stays_quiet_on_shoppers():
     false_alarms = sum(1 for i, r in enumerate(benign) if m.match(record_fields(r), source=r["client_ip"], now=i * 0.02))
     assert false_alarms / len(benign) < 0.005
     # An outage is not an attack, and nothing learned should call it one.
-    assert replay(m, "ERROR_STORM") < 0.05
+    outage = seed_records("UPSTREAM_OUTAGE")
+    assert sum(1 for i, r in enumerate(outage) if m.match(record_fields(r), source=r["client_ip"], now=i * 0.2)) \
+        / len(outage) < 0.05
 
 
 def test_learning_a_new_document_closes_a_detection_gap():
     before = learn(*seeded_docs())
-    assert replay(before, "XSS_PROBE") == 0.0  # nothing in the seeded corpus covers XSS
+    assert replay(before, "XSS") == 0.0  # nothing in the seeded corpus covers XSS
     xss = ("Cross-site scripting playbook",
            "Reflected cross-site scripting (XSS) injects <script> tags or javascript: URIs into search "
            "parameters; stored XSS hides onerror= handlers in reviews.")
     after = learn(*seeded_docs(), xss)
-    assert replay(after, "XSS_PROBE") == 1.0
+    assert replay(after, "XSS", own=True) == 1.0
 
 
 def test_web_scanner_is_learned_from_a_web_scanning_document_not_a_port_scan_one():
@@ -112,25 +116,20 @@ def test_web_scanner_is_learned_from_a_web_scanning_document_not_a_port_scan_one
     assert replay(learn(port_scan), "WEB_SCANNER") == 0.0
     web = ("Web vulnerability scanning", "Vulnerability scanners such as Nikto, Nuclei and gobuster "
            "perform forced browsing for /.env, /.git/config and /wp-admin (T1595).")
-    assert replay(learn(web), "WEB_SCANNER") == 1.0
+    assert replay(learn(web), "WEB_SCANNER", own=True) == 1.0
 
 
-def test_coverage_decides_which_attacks_the_simulators_may_run():
-    from app.learning.coverage import EVENT_REQUIREMENTS, WEBLOG_REQUIREMENTS, evaluate
-
-    rows = []
-    for n, (title, text) in enumerate(seeded_docs()):
+def test_learned_patterns_are_linked_to_the_threat_they_detect():
+    """Simulators offer a threat once patterns linked to it exist (``threat_coverage``)."""
+    known = set()
+    for title, text in seeded_docs():
         accepted, _ = validate_all(extract_patterns(title, text))
-        rows += [{**r, "document_title": title} for r in _rows(accepted, prefix=f"d{n}-")]
-    known = {k for k, req in EVENT_REQUIREMENTS.items() if evaluate(rows, req).is_known}
+        assert all(d.threat_key for d in accepted)
+        known |= {d.threat_key for d in accepted}
     # Seeded MITRE docs cover brute force, port scans, SQLi and C2 beaconing; nothing about
-    # sudo exploits or DNS tunnelling is seeded, so those attacks are not offered.
-    assert {"BRUTE_FORCE", "PORT_SCAN", "SQLI", "RANSOMWARE"} <= known
-    assert "PRIVILEGE_ESCALATION" not in known and "EXFILTRATION" not in known
-    cov = evaluate(rows, EVENT_REQUIREMENTS["PORT_SCAN"])
-    assert cov.documents == ["MITRE ATT&CK T1046: Network Service Discovery (Port Scan)"]
-    assert not evaluate(rows, WEBLOG_REQUIREMENTS["XSS_PROBE"]).is_known
-    assert WEBLOG_REQUIREMENTS["ERROR_STORM"] is None  # operational, never an attack
+    # sudo exploits, DNS tunnelling or XSS is seeded, so those threats are not offered.
+    assert {"CREDENTIAL_STUFFING", "NETWORK_SCAN", "SQL_INJECTION", "C2_BEACON"} <= known
+    assert not known & {"PRIVILEGE_ESCALATION", "EXFILTRATION", "XSS"}
 
 
 def test_learned_event_signatures_flag_simulated_host_telemetry():
@@ -143,12 +142,13 @@ def test_learned_event_signatures_flag_simulated_host_telemetry():
             ("DNS tunnelling", "Exfiltration over DNS tunnelling uses high volumes of TXT queries (T1048)."),
             ("Port scans", "Nmap SYN stealth port scan sweeps (T1046).")]
     m = learn(*docs)
-    for key, event_type in (("PRIVILEGE_ESCALATION", "PRIVILEGE_ESCALATION"),
-                            ("EXFILTRATION", "DATA_EXFILTRATION"), ("PORT_SCAN", "PORT_SCAN")):
-        ev = AttackSimulator.build_event(key)
-        dets = m.match(event_fields(SimpleNamespace(signature_name=ev.signature_name, payload_json=ev.payload_json,
-                                                   source_ip=ev.source_ip, destination_ip=ev.destination_ip)))
-        assert any(d.event_type == event_type for d in dets), key
+    for key in ("PRIVILEGE_ESCALATION", "EXFILTRATION", "NETWORK_SCAN"):
+        threat = {"key": key, "mitre_technique": None}
+        for r in attack_records(key, "EVENT", count=20)[:5]:
+            ev = AttackSimulator.to_event(r, threat)
+            dets = m.match(event_fields(SimpleNamespace(signature_name=ev.signature_name, payload_json=ev.payload_json,
+                                                       source_ip=ev.source_ip, destination_ip=ev.destination_ip)))
+            assert any(d.threat_key == key for d in dets), key
 
 
 def test_threshold_fires_per_source_once_over_the_limit():
@@ -196,13 +196,14 @@ def test_llm_detections_are_parsed_strictly():
         parse_llm_detections({"detections": "nope"}, "llm:test")
 
 
-def test_every_attack_scenario_is_coverable_by_the_playbook():
-    from app.learning.extractor import PLAYBOOK
-    texts = [(c.label, f"{c.label}. " + c.triggers.replace("\\", " ").replace("|", " ")) for c in PLAYBOOK]
+def test_every_seed_web_emulation_is_detectable_from_its_catalogue_entry():
+    from app.threats.catalog import current
+    catalog = current()
+    texts = [(c.label, f"{c.label}. " + c.triggers.replace("\\", " ").replace("|", " ")) for c in catalog.detectable]
     m = learn(*texts)
-    for key in SECURITY_SCENARIOS:
-        assert replay(m, key, n=300) > 0.5, key
-    assert set(SECURITY_SCENARIOS) <= set(SCENARIOS)
+    for key, surface in SEED_EMULATIONS:
+        if surface == "WEB" and catalog.by_key[key].kind == "ATTACK":
+            assert replay(m, key, n=300, own=True) > 0.5, key
 
 
 def test_rejected_request_thresholds_and_encoded_literals_are_learned():
@@ -229,3 +230,19 @@ The attacker-controlled server 45.155.205.12 received the stolen data.
 """
     iocs = {d.pattern for d in extract_patterns("Phishing research", text) if d.kind == "IOC"}
     assert iocs == {"update-check.top", "45.155.205.12"}
+
+
+def test_llm_prompt_offers_every_learnable_threat_type():
+    from app.learning.llm import system_prompt
+    from app.threats.catalog import current
+
+    prompt = system_prompt()
+    for key in current().keys():
+        assert key in prompt
+    assert {"NETWORK_SCAN", "PRIVILEGE_ESCALATION"} <= set(current().keys())
+    drafts = parse_llm_detections({"detections": [
+        {"kind": "SIGNATURE", "name": "Baron Samedit", "pattern": r"cve-2021-3156", "field": "message",
+         "concept": "PRIVILEGE_ESCALATION", "evidence": "CVE-2021-3156"},
+        {"kind": "SIGNATURE", "name": "SYN sweep", "pattern": r"\bsyn_stealth\b", "field": "message",
+         "concept": "NETWORK_SCAN", "evidence": "SYN stealth scan"}]}, learned_by="test")
+    assert {d.event_type for d in drafts} == {"PRIVILEGE_ESCALATION", "PORT_SCAN"}

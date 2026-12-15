@@ -1,8 +1,10 @@
-"""Live web-log hub: runs the synthetic traffic generator, buffers records, fans them out to
-console streams, computes rolling stats, and escalates suspicious records into security events.
+"""Live web-log hub: mixes baseline traffic with records from approved threat emulations,
+buffers them, fans them out to console streams, computes rolling stats, and escalates
+suspicious records into security events.
 
-Detection is done by SENTRIX's *learned* patterns (``app.learning``), not by the simulator: the
-simulator's own threat labels are only used as ground truth to score how well the learned
+Attack traffic is never hardcoded: every scenario is a learned threat with an administrator-
+approved WEB emulation (``app.emulation.registry``). Detection is done by SENTRIX's *learned*
+patterns (``app.learning``); the emulation's ground-truth labels only score how well those
 detections cover the attacks (recall, precision, missed scenarios)."""
 from __future__ import annotations
 
@@ -13,10 +15,10 @@ from collections import Counter, deque
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Deque, Dict, List, Optional, Set, Tuple
 
-from app.learning.coverage import WEBLOG_REQUIREMENTS
+from app.emulation.registry import ApprovedEmulation, EmulationRegistry, RecordPool
 from app.learning.matcher import Detection, PatternMatcher
 from app.learning.normalize import record_fields
-from app.weblogs.generator import APP_HOST, LEVEL_RANK, SCENARIOS, WebTrafficGenerator
+from app.weblogs.generator import APP_HOST, LEVEL_RANK, WebTrafficGenerator
 
 logger = logging.getLogger(__name__)
 
@@ -28,24 +30,24 @@ MAX_RATE = 60.0
 HIT_FLUSH_SECONDS = 5.0
 SEVERITY_RANK = {"INFO": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
 
-# Simulator scenarios that are attacks (ground truth for coverage). ERROR_STORM is an
-# operational outage: customers hitting 5xx are not suspicious.
-SECURITY_SCENARIOS = frozenset({"CREDENTIAL_STUFFING", "WEB_SCANNER", "SQLI_PROBE", "XSS_PROBE",
-                                "PATH_TRAVERSAL", "BOT_SCRAPING"})
-
 Escalator = Callable[[Dict[str, Any], List[Detection]], Awaitable[Optional[str]]]
 HitSink = Callable[[Any, Dict[str, Any]], Awaitable[None]]
 
 
 def is_attack(record: Dict[str, Any]) -> bool:
+    """Ground truth: an attack record from an ATTACK threat's emulation (operational conditions
+    such as an upstream outage are not suspicious)."""
     threat = record.get("threat")
-    return bool(threat and threat.get("scenario") in SECURITY_SCENARIOS)
+    return bool(threat and threat.get("kind", "ATTACK") == "ATTACK")
 
 
 class WebLogHub:
     def __init__(self, generator: Optional[WebTrafficGenerator] = None, escalator: Optional[Escalator] = None,
-                 matcher: Optional[PatternMatcher] = None, hit_sink: Optional[HitSink] = None):
+                 matcher: Optional[PatternMatcher] = None, hit_sink: Optional[HitSink] = None,
+                 registry: Optional[EmulationRegistry] = None, pool: Optional[RecordPool] = None):
         self.generator = generator or WebTrafficGenerator()
+        self.registry = registry if registry is not None else EmulationRegistry()
+        self.pool = pool if pool is not None else RecordPool()
         self.escalator = escalator
         self.matcher = matcher if matcher is not None else PatternMatcher()
         self.hit_sink = hit_sink
@@ -83,11 +85,8 @@ class WebLogHub:
             self.rate_per_second = max(0.0, min(MAX_RATE, float(rate_per_second)))
         if scenarios is not None:
             for key, intensity in scenarios.items():
-                if key not in SCENARIOS:
-                    raise ValueError(f"Unknown scenario {key}")
-                if float(intensity) > 0 and not self.is_learned(key):
-                    raise ValueError(f"{SCENARIOS[key].name} has not been learned yet: train a knowledge document "
-                                     "about it first, so SENTRIX can detect it")
+                if float(intensity) > 0:
+                    self._require(key)
             for key, intensity in scenarios.items():
                 self.scenarios[key] = max(0.0, min(1.0, float(intensity)))
         if running is not None and running != self.running:
@@ -97,18 +96,38 @@ class WebLogHub:
                 self._ensure_task()
         return self.status()
 
+    def emulations(self) -> Dict[str, ApprovedEmulation]:
+        return self.registry.surface("WEB")
+
     def is_learned(self, key: str) -> bool:
-        """Attacks may only be simulated once SENTRIX has learned patterns that detect them;
-        operational conditions (e.g. an upstream outage) are always available."""
-        requirement = WEBLOG_REQUIREMENTS.get(key)
-        return requirement is None or self.matcher.covers(requirement)
+        """A scenario runs only with an approved WEB emulation, and an attack only once SENTRIX
+        has active detections for it (operational conditions need no detection)."""
+        emu = self.emulations().get(key)
+        return emu is not None and (emu.operational or self.matcher.covers(key))
+
+    def _require(self, key: str) -> ApprovedEmulation:
+        emu = self.emulations().get(key)
+        if emu is None:
+            raise ValueError(f"No approved emulation for {key}: train a knowledge document about it and approve "
+                             "its emulation in Knowledge > Detections > Threats")
+        if not self.is_learned(key):
+            raise ValueError(f"{emu.threat['name']} has not been learned yet: train a knowledge document about it "
+                             "first, so SENTRIX can detect it")
+        return emu
 
     def _prune_unlearned(self) -> None:
-        """Switch off attacks whose knowledge was deleted or disabled."""
+        """Switch off scenarios whose knowledge was deleted or whose emulation was retired."""
         for key, intensity in list(self.scenarios.items()):
             if intensity > 0 and not self.is_learned(key):
                 self.scenarios[key] = 0.0
-                logger.info("Scenario %s switched off: no learned detection covers it any more", key)
+                logger.info("Scenario %s switched off: no approved emulation or learned detection any more", key)
+        self.pool.drop_except(e.id for e in self.emulations().values())
+
+    async def refresh(self, force: bool = False) -> None:
+        changed = await self.matcher.refresh_if_stale(force=force)
+        changed = await self.registry.refresh_if_stale(force=force) or changed
+        if changed:
+            self._prune_unlearned()
 
     def _ensure_task(self) -> None:
         if self._task is None or self._task.done():
@@ -135,7 +154,14 @@ class WebLogHub:
         next_tick = time.monotonic()
         while self.running:
             try:
-                records = self.generator.tick(TICK_SECONDS, self.rate_per_second, self.scenarios)
+                records = self.generator.tick(TICK_SECONDS, self.rate_per_second)
+                emulations = self.emulations()
+                for key, intensity in self.scenarios.items():
+                    emu = emulations.get(key)
+                    if emu is not None and intensity > 0:
+                        records.extend(self.pool.take(emu, self.generator.count(
+                            emu.rate_per_second * min(1.0, intensity), TICK_SECONDS)))
+                self.generator.rng.shuffle(records)
                 if records:
                     await self.ingest(records)
             except Exception as exc:  # keep the stream alive
@@ -144,18 +170,16 @@ class WebLogHub:
             await asyncio.sleep(max(0.0, next_tick - time.monotonic()))
 
     async def burst(self, scenario: str, count: int) -> List[Dict[str, Any]]:
-        if scenario not in SCENARIOS:
-            raise ValueError(f"Unknown scenario {scenario}")
-        if not self.is_learned(scenario):
-            raise ValueError(f"{SCENARIOS[scenario].name} has not been learned yet: train a knowledge document "
-                             "about it first, so SENTRIX can detect it")
-        records = [self.generator.scenario(scenario) for _ in range(count)]
+        emu = self._require(scenario)
+        try:
+            records = await self.pool.take_now(emu, count)
+        except RuntimeError as exc:
+            raise ValueError(f"{emu.name} could not run: {exc}")
         await self.ingest(records)
         return records
 
     async def ingest(self, records: List[Dict[str, Any]]) -> None:
-        if await self.matcher.refresh_if_stale():
-            self._prune_unlearned()
+        await self.refresh()
         now = time.monotonic()
         for r in records:
             detections = self.matcher.match(record_fields(r), source=r["client_ip"], now=now)
@@ -232,7 +256,7 @@ class WebLogHub:
         if min_level:
             floor = LEVEL_RANK.get(min_level.upper(), 0)
             items = [r for r in items if LEVEL_RANK[r["level"]] >= floor]
-        return items[-limit:]
+        return items[-limit:] if limit > 0 else []
 
     # ------------------------------------------------------------------ stats
     def stats(self) -> Dict[str, Any]:
@@ -375,7 +399,10 @@ async def flush_pattern_hits(hits: Any, last: Dict[str, Any]) -> None:
 def _default_hub() -> WebLogHub:
     from app.learning.matcher import matcher
 
-    return WebLogHub(escalator=escalate_to_security_event, matcher=matcher, hit_sink=flush_pattern_hits)
+    from app.emulation.registry import pool, registry
+
+    return WebLogHub(escalator=escalate_to_security_event, matcher=matcher, hit_sink=flush_pattern_hits,
+                     registry=registry, pool=pool)
 
 
 hub = _default_hub()

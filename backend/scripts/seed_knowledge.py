@@ -26,6 +26,12 @@ async def seed_knowledge_base():
     current embedding model (first boot, model change, or migration from the legacy store).
     Seeds always use the deterministic extractor so bootstrap never calls a paid LLM.
     """
+    from app.emulation.service import seed_catalog
+
+    async with AsyncSessionLocal() as session:
+        seeded = await seed_catalog(session)
+    print(f"[SENTRIX AI] Threat catalogue: {seeded}")
+
     model = EmbeddingModel.get()
     print(f"[SENTRIX AI] Seeding knowledge base (embedding model: {model.model_name}, dim={model.dim})")
     to_train = []
@@ -76,6 +82,14 @@ async def seed_knowledge_base():
         result = await train_document(doc_id, AsyncSessionLocal, force_heuristic=True)
         print(f"  * Trained {doc_id}: {result}")
 
+    # Patterns learned before the threat catalogue existed: link each to its threat in place.
+    from app.learning.store import link_unlinked_patterns
+
+    async with AsyncSessionLocal() as session:
+        linked = await link_unlinked_patterns(session)
+        await session.commit()
+    if linked:
+        print(f"  * Linked {linked} previously learned pattern(s) to the threat catalogue")
     learned = await backfill_patterns(AsyncSessionLocal)
     if learned:
         print(f"  * Learned detection patterns for {len(learned)} previously trained document(s): {learned}")

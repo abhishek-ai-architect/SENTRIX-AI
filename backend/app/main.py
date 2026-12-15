@@ -19,6 +19,8 @@ from app.realtime.router import router as realtime_router
 from app.reports.router import router as reports_router
 from app.weblogs.router import router as weblogs_router
 from app.learning.router import router as learning_router
+from app.threats.router import router as threats_router
+from app.notifications.router import activity_router as notification_activity_router, router as email_router
 
 logger = logging.getLogger("sentrix.main")
 
@@ -138,6 +140,9 @@ app.include_router(reports_router, prefix=settings.API_V1_PREFIX)
 app.include_router(llm_router, prefix=settings.API_V1_PREFIX)
 app.include_router(weblogs_router, prefix=settings.API_V1_PREFIX)
 app.include_router(learning_router, prefix=settings.API_V1_PREFIX)
+app.include_router(threats_router, prefix=settings.API_V1_PREFIX)
+app.include_router(email_router, prefix=settings.API_V1_PREFIX)
+app.include_router(notification_activity_router, prefix=settings.API_V1_PREFIX)
 # Include WebSockets at both /ws and /api/v1/ws for reverse proxy convenience
 app.include_router(realtime_router, prefix=settings.API_V1_PREFIX)
 app.include_router(realtime_router)

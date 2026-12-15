@@ -33,6 +33,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { KnowledgeDocument, KnowledgeStatus, KnowledgeWipeResult } from '@/types';
 import { RetrievalPlayground } from './components/RetrievalPlayground';
 import { KnowledgeStatusBadge, TrainingBar } from './components/TrainingProgress';
+import { StopTrainingButton } from './components/StopTrainingButton';
 import { UploadKnowledgeModal } from './components/UploadKnowledgeModal';
 import { KNOWLEDGE_CATEGORIES, STATUS_META, canTrain, formatNumber, isTraining } from './knowledgeUi';
 
@@ -343,6 +344,9 @@ export const KnowledgePage: React.FC = () => {
                       : STATUS_META[doc.status].label}
                 </span>
                 <div className="flex items-center gap-1">
+                  {canEdit && isTraining(doc) && (isAdmin || doc.uploaded_by === user?.username) && (
+                    <StopTrainingButton documentId={doc.id} title={doc.title} />
+                  )}
                   {canEdit && (doc.status === 'DRAFT' || doc.status === 'FAILED') && (
                     <PremiumButton
                       size="sm"

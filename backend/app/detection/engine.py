@@ -41,10 +41,36 @@ class DetectionEngine:
                 if e_type in ["DATA_EXFILTRATION", "EXFIL_BURST"]:
                     return rule
 
+        learned = DetectionEngine._learned_rule(event)
+        if learned is not None:
+            return learned
         # Fallback if event specifies critical/high
         if event.severity.upper() in ["CRITICAL", "HIGH"]:
             return DETECTION_RULES[0]
         return None
+
+    @staticmethod
+    def _learned_rule(event: SecurityEvent) -> Optional[DetectionRule]:
+        """Correlation rule for a threat SENTRIX learned from training (no built-in rule):
+        from the learned detections that fired on the event, else the threat catalogue entry
+        for the event type."""
+        from app.threats.catalog import current
+
+        payload = getattr(event, "payload_json", None) or {}
+        fired = [d for d in payload.get("learned_detections") or [] if isinstance(d, dict) and d.get("threat_key")]
+        concept = None
+        if fired:
+            concept = current().by_key.get(fired[0]["threat_key"])
+        if concept is None:
+            concept = next((c for c in current().concepts if c.event_type == event.event_type.upper()
+                            and c.kind == "ATTACK"), None)
+        if concept is None:
+            return None
+        return DetectionRule(
+            rule_id=f"LEARNED-{concept.key}"[:32], name=concept.label,
+            description=f"Learned detection for {concept.label} (taught by the knowledge base).",
+            mitre_technique_id=concept.mitre or "", attack_category=concept.category,
+            severity=concept.severity, threshold_count=3, time_window_seconds=300)
 
     @classmethod
     async def process_event(

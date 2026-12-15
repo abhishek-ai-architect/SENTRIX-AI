@@ -1,6 +1,7 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '../src/services/api/apiClient';
 import { UploadKnowledgeModal } from '../src/features/knowledge/components/UploadKnowledgeModal';
@@ -42,7 +43,9 @@ function renderModal(onClose = vi.fn()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <UploadKnowledgeModal isOpen onClose={onClose} maxUploadMb={20} />
+      <MemoryRouter>
+        <UploadKnowledgeModal isOpen onClose={onClose} maxUploadMb={20} />
+      </MemoryRouter>
     </QueryClientProvider>
   );
   return onClose;

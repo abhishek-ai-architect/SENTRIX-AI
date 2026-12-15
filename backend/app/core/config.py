@@ -59,12 +59,15 @@ class Settings(BaseSettings):
     # AI & RAG Configuration
     # Bootstrap defaults only: the active provider/model/key configured in
     # Settings > AI Models (stored encrypted in llm_provider_configs) takes precedence.
-    AI_PROVIDER: str = "mock"  # mock | openrouter | groq | openai | nvidia_nim | ollama
+    AI_PROVIDER: str = "mock"  # mock | openrouter | groq | openai | nvidia_nim | deepseek | ollama
     AI_MODEL: str = "google/gemma-4-31b-it:free"
     OPENROUTER_API_KEY: Optional[str] = None
     GROQ_API_KEY: Optional[str] = None
     OPENAI_API_KEY: Optional[str] = None
     NVIDIA_NIM_API_KEY: Optional[str] = None
+    DEEPSEEK_API_KEY: Optional[str] = None
+    # Official API by default; point it at any OpenAI-compatible host that serves DeepSeek models.
+    DEEPSEEK_BASE_URL: str = "https://api.deepseek.com"
     OLLAMA_BASE_URL: str = "http://host.docker.internal:11434"
     # Secret used to encrypt provider API keys at rest (falls back to JWT_SECRET_KEY)
     LLM_ENCRYPTION_KEY: Optional[str] = None
@@ -87,6 +90,17 @@ class Settings(BaseSettings):
     # Use the active LLM (Settings > AI Models) for entity/relation extraction; the
     # deterministic security-domain extractor is used when it is offline or fails.
     RAG_LLM_EXTRACTION: bool = True
+
+    # Threat emulation sandbox (isolated container that runs emulation code)
+    SANDBOX_URL: str = ""
+    # Public address of the web UI, used for links in notification emails.
+    PUBLIC_APP_URL: str = "http://localhost:8080"
+    # Logo shown in alert emails (must be a public https URL: mail clients load it from the internet).
+    EMAIL_LOGO_URL: str = "https://ik.imagekit.io/hvkumkcym/logo.png"
+    # Run emulation code in a local subprocess when no sandbox service is configured.
+    # Tests and local development only: production must use the isolated sandbox container.
+    SANDBOX_ALLOW_LOCAL: bool = False
+    EMULATION_MAX_ATTEMPTS: int = 3
     RAG_EXTRACTION_CONCURRENCY: int = 4
     RAG_EXTRACTION_MAX_CHUNKS_LLM: int = 200
 
