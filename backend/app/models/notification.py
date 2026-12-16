@@ -27,6 +27,9 @@ class EmailSettings(Base):
     from_email: Mapped[str] = mapped_column(String(255), nullable=False)
     from_name: Mapped[str] = mapped_column(String(128), nullable=False, default="SENTRIX AI")
     recipients: Mapped[List[str]] = mapped_column(JSONB, nullable=False, default=list)
+    # Which alert priorities each recipient receives: {"ops@x.io": ["CRITICAL", "HIGH"]}; a recipient
+    # missing from the map receives every severity (migration 0008_recipient_severities).
+    recipient_severities: Mapped[Optional[Dict[str, List[str]]]] = mapped_column(JSONB, nullable=True)
     alert_severities: Mapped[List[str]] = mapped_column(JSONB, nullable=False, default=lambda: ["CRITICAL", "HIGH"])
     # Notification policy (app/notifications/rules.py): per-severity defaults and per-threat overrides.
     rules: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSONB, nullable=True)

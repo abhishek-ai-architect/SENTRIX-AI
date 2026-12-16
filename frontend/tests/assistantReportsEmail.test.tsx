@@ -193,9 +193,9 @@ describe('Email notification settings', () => {
       .mockResolvedValueOnce({ success: true, saved: true, latency_ms: 40, sent_to: ['ops@example.com'], settings: saved });
     renderAt('/settings/email', <Route path="/settings/email" element={<EmailSettingsPage />} />);
 
-    // only the SMTP settings: host, port, TLS, username, password, from email, from name
+    // the SMTP settings (host, port, TLS, username, password, from email, from name) plus the alert recipients
     const form = await screen.findByRole('form', { name: 'Email settings form' });
-    expect(within(form).queryByLabelText(/Recipients/)).not.toBeInTheDocument();
+    expect(within(form).getByLabelText('Alert recipients')).toBeInTheDocument();
     expect(within(form).queryByRole('radiogroup')).not.toBeInTheDocument();
     expect(screen.getByLabelText('SMTP host')).toHaveValue('smtp.gmail.com');
     expect(screen.getByLabelText('SMTP port')).toHaveValue(587);
@@ -209,10 +209,21 @@ describe('Email notification settings', () => {
     fireEvent.change(screen.getByLabelText('SMTP username'), { target: { value: 'soc@example.com' } });
     fireEvent.change(screen.getByLabelText('SMTP password'), { target: { value: 'app-pass' } });
     fireEvent.change(screen.getByLabelText('From email'), { target: { value: 'soc@example.com' } });
+    // recipients: typing a comma turns the address into a chip; each address picks its priorities
+    const to = screen.getByLabelText('Alert recipients');
+    fireEvent.change(to, { target: { value: 'lead@example.com,' } });
+    fireEvent.change(to, { target: { value: 'oncall@example.com' } });
+    fireEvent.keyDown(to, { key: 'Enter' });
+    expect(within(screen.getByRole('list', { name: 'Recipients' })).getAllByRole('listitem').map((li) => li.textContent))
+      .toEqual(['llead@example.com', 'ooncall@example.com']);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'lead@example.com receives MEDIUM alerts' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'lead@example.com receives LOW alerts' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save & Test' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was saved');
     expect(saveTest.mock.calls[0][0]).toEqual({ host: 'smtp.gmail.com', port: 587, use_tls: true, username: 'soc@example.com',
-      password: 'app-pass', from_email: 'soc@example.com', from_name: 'SENTRIX AI' });
+      password: 'app-pass', from_email: 'soc@example.com', from_name: 'SENTRIX AI',
+      recipients: ['lead@example.com', 'oncall@example.com'],
+      recipient_severities: { 'lead@example.com': ['CRITICAL', 'HIGH'], 'oncall@example.com': ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] } });
 
     fireEvent.click(screen.getByRole('button', { name: 'Save & Test' }));
     expect(await screen.findByText('Test email sent. Settings saved.')).toBeInTheDocument();
@@ -237,6 +248,36 @@ describe('Email notification settings', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Use TLS' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save & Test' }));
     await waitFor(() => expect(saveTest).toHaveBeenCalledWith(expect.objectContaining({ password: null, use_tls: false, port: 25 })));
+  });
+
+  it('edits the saved recipients as chips with per-priority routing', async () => {
+    useAuthStore.setState({ user: { id: 'u1', username: 'admin', role: 'admin' } as never });
+    const view = { ...saved, recipients: ['ops@example.com'], recipient_severities: { 'ops@example.com': ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] } } as EmailSettingsView;
+    vi.spyOn(api, 'getEmailSettings').mockResolvedValue(view);
+    vi.spyOn(api, 'getEmailDeliveries').mockResolvedValue([]);
+    const saveRecipients = vi.spyOn(api, 'saveEmailRecipients').mockImplementation(async (recipients, sev) => ({ ...view, recipients, recipient_severities: sev }));
+    renderAt('/settings/email', <Route path="/settings/email" element={<EmailSettingsPage />} />);
+    const card = await screen.findByRole('region', { name: 'Alert recipients' });
+    const save = within(card).getByRole('button', { name: /Save recipients/ });
+    expect(save).toBeDisabled();
+
+    // paste several, one invalid; remove it; backspace removes the last chip
+    const input = within(card).getByLabelText('Alert recipients');
+    fireEvent.paste(input, { clipboardData: { getData: () => 'ciso@example.com; bad-address, ciso@example.com' } });
+    expect(within(card).getByText('Not a valid email address: bad-address')).toBeInTheDocument();
+    expect(save).toBeDisabled();
+    fireEvent.click(within(card).getByRole('button', { name: 'Remove bad-address' }));
+    fireEvent.change(input, { target: { value: 'temp@example.com,' } });
+    fireEvent.keyDown(input, { key: 'Backspace' });
+    expect(within(card).getAllByRole('listitem')).toHaveLength(2);
+
+    // the CISO only gets CRITICAL; clear LOW for everyone from the column header
+    for (const sev of ['HIGH', 'MEDIUM']) fireEvent.click(within(card).getByRole('checkbox', { name: `ciso@example.com receives ${sev} alerts` }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Clear LOW for every recipient' }));
+    expect(within(card).getByRole('note')).toHaveTextContent('Nobody receives LOW alerts');
+    fireEvent.click(save);
+    await waitFor(() => expect(saveRecipients).toHaveBeenCalledWith(['ops@example.com', 'ciso@example.com'],
+      { 'ops@example.com': ['CRITICAL', 'HIGH', 'MEDIUM'], 'ciso@example.com': ['CRITICAL'] }));
   });
 
   it('is for administrators only', async () => {

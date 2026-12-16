@@ -47,6 +47,26 @@ def security_for(port: int, use_tls: Optional[bool], security: Optional[str] = N
     return "SSL" if int(port or 0) == 465 else "STARTTLS"
 
 
+def routing(recipients: List[str], raw: Optional[Dict[str, Any]]) -> Dict[str, List[str]]:
+    """Each recipient's alert priorities (every severity unless narrowed), keyed by the address as entered."""
+    given = {str(k).strip().lower(): v for k, v in (raw or {}).items()} if isinstance(raw, dict) else {}
+    out: Dict[str, List[str]] = {}
+    for r in recipients:
+        sevs = given.get(r.lower())
+        if isinstance(sevs, list):
+            picked = {str(s).upper() for s in sevs}
+            out[r] = [s for s in SEVERITIES if s in picked]
+        else:
+            out[r] = list(SEVERITIES)
+    return out
+
+
+def recipients_for(row: EmailSettings, severity: str) -> List[str]:
+    """The addresses that receive alerts of this severity (INFO counts as LOW)."""
+    sev = severity if severity in SEVERITIES else "LOW"
+    return [r for r, sevs in routing(row.recipients or [], row.recipient_severities).items() if sev in sevs]
+
+
 def to_view(row: Optional[EmailSettings]) -> Dict[str, Any]:
     if row is None:
         return {"configured": False}
@@ -55,7 +75,9 @@ def to_view(row: Optional[EmailSettings]) -> Dict[str, Any]:
         "configured": True, "host": row.host, "port": row.port, "security": row.security,
         "use_tls": row.security != "NONE", "username": row.username,
         "password_set": bool(password), "password_masked": mask(password), "from_email": row.from_email,
-        "from_name": row.from_name, "recipients": row.recipients or [], "alert_severities": row.alert_severities or [],
+        "from_name": row.from_name, "recipients": row.recipients or [],
+        "recipient_severities": routing(row.recipients or [], row.recipient_severities),
+        "alert_severities": row.alert_severities or [],
         "enabled": row.enabled, "last_test_at": row.last_test_at, "last_test_ok": row.last_test_ok,
         "last_error": row.last_error, "updated_by": row.updated_by, "updated_at": row.updated_at,
         "rules": rules_of(row), "rules_summary": rules_summary(rules_of(row)),
@@ -108,8 +130,14 @@ class EmailSettingsService:
                               password=password if username else None,
                               from_email=(payload.get("from_email") or "").strip(),
                               from_name=(payload.get("from_name") or "SENTRIX AI").strip()[:128] or "SENTRIX AI")
-        # Alerts go to the From address unless a client still sends a recipient list.
-        recipients = mail.clean_recipients(payload.get("recipients") or []) or mail.clean_recipients([cfg.from_email])
+        # Alert addresses: the ones submitted, else the stored ones (editing SMTP keeps them), else the From address.
+        if payload.get("recipients") is not None:
+            recipients = mail.clean_recipients(payload.get("recipients") or [])
+            route_raw = payload.get("recipient_severities")
+        else:
+            recipients = list(existing.recipients or []) if existing is not None else []
+            route_raw = existing.recipient_severities if existing is not None else None
+        recipients = recipients or mail.clean_recipients([cfg.from_email])
         problems = mail.validate(cfg, recipients)
         if problems:
             return {"success": False, "saved": False, "error_kind": "INVALID", "error": "; ".join(problems),
@@ -127,6 +155,7 @@ class EmailSettingsService:
             row.password_encrypted = encrypt_secret(cfg.password) if cfg.password else None
             row.from_email, row.from_name = cfg.from_email, cfg.from_name
             row.recipients = recipients
+            row.recipient_severities = routing(recipients, route_raw)
             row.rules = new_rules
             row.alert_severities = policy.emailed_severities(new_rules)
             row.enabled = bool(payload.get("enabled", True))
@@ -166,6 +195,28 @@ class EmailSettingsService:
         row.enabled, row.updated_by, row.updated_at = enabled, user.username[:64], _now()
         db.add(AuditLog(user_id=user.id, action="EMAIL_ALERTS_ENABLED" if enabled else "EMAIL_ALERTS_PAUSED",
                         resource_type="email_settings", resource_id=SETTINGS_ID, details={}))
+        await db.commit()
+        return to_view(row)
+
+    @staticmethod
+    async def save_recipients(db: AsyncSession, recipients: List[str], severities: Optional[Dict[str, Any]], user) -> Dict[str, Any]:
+        """Change who receives alerts and which priorities each address gets (the SMTP connection is
+        unchanged, so no test is needed; "Send test email" checks the new addresses)."""
+        row = await db.get(EmailSettings, SETTINGS_ID)
+        if row is None:
+            raise NotFoundException("Configure and test the SMTP settings first")
+        clean = mail.clean_recipients(recipients)
+        if not clean:
+            raise ValidationException("Add at least one recipient")
+        bad = [r for r in clean if not mail.EMAIL_RE.match(r)]
+        if bad:
+            raise ValidationException(f"Not a valid email address: {', '.join(bad[:3])}")
+        row.recipients, row.recipient_severities = clean, routing(clean, severities)
+        row.updated_by, row.updated_at = user.username[:64], _now()
+        db.add(AuditLog(user_id=user.id, action="EMAIL_RECIPIENTS_UPDATED", resource_type="email_settings",
+                        resource_id=SETTINGS_ID,
+                        details={"recipients": len(clean),
+                                 "by_severity": {s: sum(s in v for v in row.recipient_severities.values()) for s in SEVERITIES}}))
         await db.commit()
         return to_view(row)
 
@@ -255,22 +306,28 @@ def _report_dict(rep) -> Optional[Dict[str, Any]]:
 async def _deliver(db: AsyncSession, row: EmailSettings, cfg: mail.SmtpConfig, existing: Optional[NotificationDelivery], *,
                    kind: str, incident_id: str, severity: str, threat_key: Optional[str], threat_name: Optional[str],
                    reason: str, email: Dict[str, str], extra: Optional[Dict[str, Any]] = None) -> bool:
-    result = await mail.send(cfg, row.recipients, email["subject"], email["text"], email["html"])
-    status = "SENT" if result["success"] else "FAILED"
-    error = None if result["success"] else f"{result.get('error_kind')}: {result.get('error')}"
+    targets = recipients_for(row, severity)
+    if targets:
+        result = await mail.send(cfg, targets, email["subject"], email["text"], email["html"])
+        status = "SENT" if result["success"] else "FAILED"
+        error = None if result["success"] else f"{result.get('error_kind')}: {result.get('error')}"
+    else:  # nobody takes this priority: record it once so it is not retried
+        result = {"success": True, "latency_ms": 0}
+        status, error = "SKIPPED", f"No recipient is set to receive {severity} alerts"
     details = {**((existing.details or {}) if existing else {}), **(extra or {}), "latency_ms": result.get("latency_ms"),
                "attempts": ((existing.details or {}).get("attempts", 1) + 1) if existing else 1}
     if existing is None:
         db.add(NotificationDelivery(incident_id=incident_id, kind=kind, severity=severity, status=status,
-                                    recipients=list(row.recipients), error=error, threat_key=threat_key,
+                                    recipients=targets, error=error, threat_key=threat_key,
                                     threat_name=threat_name, rule=reason, details=details))
     else:
         existing.status, existing.error, existing.details, existing.rule = status, error, details, reason
+        existing.recipients = targets
         existing.created_at = _now()
-    if not result["success"]:
+    if status == "FAILED":
         row.last_error = error
     await db.commit()
-    return bool(result["success"])
+    return status != "FAILED"
 
 
 async def send_pending_alerts(session_factory) -> Dict[str, int]:
@@ -324,7 +381,7 @@ async def _sweep(session_factory) -> Dict[str, int]:
                 if inc.updated_at < live_since or budget <= 0:
                     continue
                 d = deliveries.get((inc.id, "INCIDENT_ALERT", inc.severity))
-                if d is not None and (d.status == "SENT" or (d.details or {}).get("attempts", 1) >= MAX_ATTEMPTS):
+                if d is not None and (d.status in ("SENT", "SKIPPED") or (d.details or {}).get("attempts", 1) >= MAX_ATTEMPTS):
                     continue
                 email = tpl_mod.incident_alert(_incident_dict(inc), _report_dict(rep), settings.PUBLIC_APP_URL,
                                                reason=rule["reason"], logo_url=settings.EMAIL_LOGO_URL)
@@ -355,7 +412,7 @@ async def _sweep(session_factory) -> Dict[str, int]:
             latest_inc, latest_rep = items[0]
             sev = min((i.severity for i, _ in items), key=lambda s: SEVERITIES.index(s) if s in SEVERITIES else 9)
             d = deliveries.get((latest_inc.id, "REPEAT_ALERT", sev))
-            if d is not None and (d.status == "SENT" or (d.details or {}).get("attempts", 1) >= MAX_ATTEMPTS):
+            if d is not None and (d.status in ("SENT", "SKIPPED") or (d.details or {}).get("attempts", 1) >= MAX_ATTEMPTS):
                 continue
             window_text = policy.window_label(rule["window_minutes"])
             reason = f"{rule['reason']} ({detections} detections in the last {window_text})"
@@ -436,7 +493,8 @@ async def activity(db: AsyncSession, minutes: int = 60, limit: int = 12) -> Dict
 
     since = _now() - timedelta(minutes=minutes)
     row = await db.get(EmailSettings, SETTINGS_ID)
-    sent = (await db.execute(select(NotificationDelivery).where(NotificationDelivery.created_at >= since)
+    sent = (await db.execute(select(NotificationDelivery).where(and_(NotificationDelivery.created_at >= since,
+                                                                     NotificationDelivery.status != "SKIPPED"))
                              .order_by(NotificationDelivery.created_at.desc()).limit(limit))).scalars().all()
     reps = (await db.execute(select(Report).where(and_(Report.source == "AUTO", Report.created_at >= since,
                                                        Report.severity.in_(["CRITICAL", "HIGH"])))

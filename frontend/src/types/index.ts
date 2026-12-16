@@ -481,6 +481,8 @@ export interface EmailSettingsView {
   from_email?: string;
   from_name?: string;
   recipients?: string[];
+  /** Which alert priorities each recipient receives. */
+  recipient_severities?: Record<string, AlertSeverity[]>;
   alert_severities?: string[];
   rules?: NotificationRules;
   /** The rules in words, e.g. "MEDIUM incidents: email after 5 detections within 1 hour". */
@@ -502,6 +504,9 @@ export interface EmailSettingsInput {
   password?: string | null;
   from_email: string;
   from_name: string;
+  /** Alert addresses (first save only; afterwards they are saved on their own). Empty: the From address. */
+  recipients?: string[];
+  recipient_severities?: Record<string, AlertSeverity[]>;
 }
 
 export type AlertSeverity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';

@@ -234,7 +234,7 @@ def test_new_endpoints_are_registered():
 
     paths = app.openapi()["paths"]
     for p in ("/api/v1/settings/email", "/api/v1/settings/email/save-test", "/api/v1/settings/email/test",
-              "/api/v1/settings/email/rules", "/api/v1/settings/email/preview", "/api/v1/notifications/activity",
+              "/api/v1/settings/email/rules", "/api/v1/settings/email/recipients", "/api/v1/settings/email/preview", "/api/v1/notifications/activity",
               "/api/v1/reports", "/api/v1/reports/threats"):
         assert p in paths
     params = {p["name"] for p in paths["/api/v1/reports"]["get"]["parameters"]}
@@ -262,3 +262,52 @@ async def test_email_settings_need_only_the_seven_smtp_fields(monkeypatch):
     assert row.recipients == ["soc@gmail.com"] and res["settings"]["use_tls"] is True
     assert service.security_for(465, True) == "SSL" and service.security_for(25, False) == "NONE"
     assert service.security_for(587, None, "ssl") == "SSL"  # older clients
+
+
+@pytest.mark.asyncio
+async def test_alerts_go_only_to_recipients_who_take_that_priority(monkeypatch):
+    from app.models.notification import EmailSettings, NotificationDelivery
+    from app.notifications import service
+
+    sent = []
+
+    async def ok(cfg, to, *a, **k):
+        sent.append(tuple(to))
+        return {"success": True, "latency_ms": 9, "refused": []}
+    monkeypatch.setattr(mail, "send", ok)
+    user = SimpleNamespace(id=uuid.uuid4(), username="admin")
+    payload = {"host": "smtp.gmail.com", "port": 587, "use_tls": True, "username": "soc@gmail.com", "password": "p",
+               "from_email": "soc@gmail.com", "from_name": "SENTRIX AI",
+               "recipients": ["lead@x.io", "Ops@x.io", "ops@x.io, night@x.io"],
+               "recipient_severities": {"lead@x.io": ["CRITICAL"], "ops@x.io": ["CRITICAL", "HIGH", "MEDIUM"]}}
+    db = FakeDB()
+    res = await service.EmailSettingsService.save_and_test(db, payload, user)
+    row = next(o for o in db.added if isinstance(o, EmailSettings))
+    assert res["saved"] and row.recipients == ["lead@x.io", "Ops@x.io", "night@x.io"]
+    assert sent[-1] == ("lead@x.io", "Ops@x.io", "night@x.io")  # the test goes to everyone
+    assert res["settings"]["recipient_severities"] == {"lead@x.io": ["CRITICAL"], "Ops@x.io": ["CRITICAL", "HIGH", "MEDIUM"],
+                                                      "night@x.io": ["CRITICAL", "HIGH", "MEDIUM", "LOW"]}
+    assert service.recipients_for(row, "CRITICAL") == ["lead@x.io", "Ops@x.io", "night@x.io"]
+    assert service.recipients_for(row, "MEDIUM") == ["Ops@x.io", "night@x.io"]
+    assert service.recipients_for(row, "INFO") == ["night@x.io"]
+
+    # editing only the SMTP settings keeps the recipients and their priorities
+    db2 = FakeDB(existing=row)
+    await service.EmailSettingsService.save_and_test(db2, {k: v for k, v in payload.items() if not k.startswith("recipient")}, user)
+    assert row.recipients == ["lead@x.io", "Ops@x.io", "night@x.io"] and row.recipient_severities["lead@x.io"] == ["CRITICAL"]
+
+    # a priority nobody takes is recorded as skipped, not sent
+    row.recipient_severities = {"lead@x.io": ["CRITICAL"], "Ops@x.io": ["CRITICAL"], "night@x.io": ["CRITICAL"]}
+    db3 = FakeDB()
+    sent.clear()
+    ok_ = await service._deliver(db3, row, None, None, kind="INCIDENT_ALERT", incident_id="INC-1", severity="LOW",
+                                 threat_key=None, threat_name=None, reason="r", email={"subject": "s", "text": "t", "html": "h"})
+    d = next(o for o in db3.added if isinstance(o, NotificationDelivery))
+    assert ok_ and not sent and d.status == "SKIPPED" and d.recipients == []
+
+    # save just the recipients (no SMTP test)
+    db4 = FakeDB(existing=row)
+    view = await service.EmailSettingsService.save_recipients(db4, ["a@x.io", "b@x.io"], {"b@x.io": ["HIGH"]}, user)
+    assert view["recipient_severities"] == {"a@x.io": ["CRITICAL", "HIGH", "MEDIUM", "LOW"], "b@x.io": ["HIGH"]}
+    with pytest.raises(Exception):
+        await service.EmailSettingsService.save_recipients(FakeDB(existing=row), ["not-an-email"], None, user)

@@ -43,6 +43,7 @@ import {
   ReportFilters,
   ReportPage,
   EmailSettingsView,
+  AlertSeverity,
   EmailSettingsInput,
   EmailTestResult,
   EmailDelivery,
@@ -735,6 +736,13 @@ class ApiClient {
 
   async getEmailDeliveries(): Promise<EmailDelivery[]> {
     return this.request<EmailDelivery[]>('/settings/email/deliveries');
+  }
+
+  async saveEmailRecipients(recipients: string[], recipientSeverities: Record<string, AlertSeverity[]>): Promise<EmailSettingsView> {
+    return this.request<EmailSettingsView>('/settings/email/recipients', {
+      method: 'PUT',
+      body: JSON.stringify({ recipients, recipient_severities: recipientSeverities }),
+    });
   }
 
   async saveNotificationRules(rules: NotificationRules): Promise<EmailSettingsView> {

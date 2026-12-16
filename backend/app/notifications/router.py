@@ -22,7 +22,8 @@ class EmailSettingsRequest(BaseModel):
     password: Optional[str] = Field(None, max_length=512, description="Leave empty to keep the stored password")
     from_email: str = Field(..., max_length=255)
     from_name: str = Field("SENTRIX AI", max_length=128)
-    recipients: Optional[List[str]] = Field(None, description="Optional; alerts go to from_email when omitted")
+    recipients: Optional[List[str]] = Field(None, description="Alert addresses; omitted keeps the stored ones (else from_email)")
+    recipient_severities: Optional[Dict[str, List[str]]] = Field(None, description="Alert priorities per address")
     alert_severities: Optional[List[str]] = Field(None, description="Legacy: severities to email immediately (use rules)")
     rules: Optional[Dict[str, Any]] = Field(None, description="Notification rules; omitted keeps the current (or default) rules")
     enabled: bool = True
@@ -46,6 +47,12 @@ class RuleIn(BaseModel):
 class ThreatRuleIn(RuleIn):
     key: str = Field(..., min_length=1, max_length=128)
     name: str = Field("", max_length=200)
+
+
+class RecipientsRequest(BaseModel):
+    recipients: List[str] = Field(..., min_length=1, max_length=25)
+    recipient_severities: Dict[str, List[Literal["CRITICAL", "HIGH", "MEDIUM", "LOW"]]] = Field(
+        default_factory=dict, description="Alert priorities per address; an address left out receives every severity")
 
 
 class RulesRequest(BaseModel):
@@ -80,6 +87,13 @@ async def set_email_alerts_enabled(payload: EnabledRequest, current_admin: User 
                                    db: AsyncSession = Depends(get_db)):
     """Pause or resume incident alert emails without changing the settings."""
     return await EmailSettingsService.set_enabled(db, payload.enabled, current_admin)
+
+
+@router.put("/recipients")
+async def save_alert_recipients(payload: RecipientsRequest, current_admin: User = Depends(get_current_admin),
+                                db: AsyncSession = Depends(get_db)):
+    """Who receives alert emails, and which priorities (CRITICAL, HIGH, MEDIUM, LOW) each address gets."""
+    return await EmailSettingsService.save_recipients(db, payload.recipients, payload.recipient_severities, current_admin)
 
 
 @router.put("/rules")

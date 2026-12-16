@@ -22,6 +22,7 @@ import { useNotificationStore } from '@/stores/notificationStore';
 import type { EmailSettingsInput, EmailSettingsView, EmailTestResult } from '@/types';
 import { NotificationRulesCard } from './NotificationRulesCard';
 import { EmailPreviewCard } from './EmailPreviewCard';
+import { AlertRecipientsCard, AlertRecipientsEditor, EMAIL_RE as RECIPIENT_RE, routingOf, type RecipientsValue } from './AlertRecipients';
 
 const EMAIL_RE = /^[^@\s<>"']+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 
@@ -78,6 +79,7 @@ export const EmailSettingsPage: React.FC = () => {
   const [showPass, setShowPass] = useState(false);
   const [result, setResult] = useState<EmailTestResult | null>(null);
   const [touched, setTouched] = useState(false);
+  const [draftRecipients, setDraftRecipients] = useState<RecipientsValue>({ recipients: [], severities: {} });
 
   useEffect(() => {
     if (view) {
@@ -92,6 +94,7 @@ export const EmailSettingsPage: React.FC = () => {
   if (!(form.port >= 1 && form.port <= 65535)) errors.port = '1–65535';
   if (!EMAIL_RE.test(form.from_email)) errors.from_email = 'Enter a valid email address';
   if (form.username && !form.password && !view?.password_set) errors.password = 'Required with a username';
+  if (!view?.configured && draftRecipients.recipients.some((r) => !RECIPIENT_RE.test(r))) errors.recipients = 'Fix the highlighted addresses';
   const valid = Object.keys(errors).length === 0;
 
   const refresh = () => {
@@ -99,7 +102,11 @@ export const EmailSettingsPage: React.FC = () => {
     qc.invalidateQueries({ queryKey: ['emailDeliveries'] });
   };
   const saveTest = useMutation({
-    mutationFn: () => api.saveAndTestEmailSettings({ ...form, username: form.username || null, password: form.password || null }),
+    mutationFn: () => api.saveAndTestEmailSettings({
+      ...form, username: form.username || null, password: form.password || null,
+      // the first save carries the recipients; afterwards the recipients card saves them on its own
+      ...(view?.configured ? {} : { recipients: draftRecipients.recipients, recipient_severities: routingOf(draftRecipients) }),
+    }),
     onSuccess: (r) => {
       setResult(r);
       if (r.saved) {
@@ -224,13 +231,23 @@ export const EmailSettingsPage: React.FC = () => {
                 </button>
               </div>
             </Field>
-            <Field label="From email" setting="SMTP_FROM_EMAIL" htmlFor="email-from" error={touched ? errors.from_email : undefined} hint="Alert and test emails are sent to this address.">
+            <Field label="From email" setting="SMTP_FROM_EMAIL" htmlFor="email-from" error={touched ? errors.from_email : undefined} hint={view?.configured ? 'Alerts go to the recipients below.' : 'Alerts go to the recipients below; with none, to this address.'}>
               <input id="email-from" className={inputCls} value={form.from_email} onChange={(e) => set('from_email', e.target.value)} placeholder="sentrix-alerts@gmail.com" />
             </Field>
             <Field label="From name" setting="EMAIL_SMTP_FROM_NAME" htmlFor="email-from-name">
               <input id="email-from-name" className={inputCls} value={form.from_name} onChange={(e) => set('from_name', e.target.value)} />
             </Field>
           </div>
+          {!view?.configured && (
+            <div>
+              <div className="flex items-baseline justify-between gap-2 mb-1">
+                <span className="text-[11.5px] font-medium text-neutral-300">Alert recipients</span>
+                <span className="text-[10px] text-neutral-500">which priorities each address receives</span>
+              </div>
+              <AlertRecipientsEditor value={draftRecipients} onChange={setDraftRecipients} rules={undefined} fallback={form.from_email || 'the From email'} />
+              {touched && errors.recipients && <p className="mt-1 text-[10.5px] text-red-300">{errors.recipients}</p>}
+            </div>
+          )}
           <div className="flex items-center gap-2 pt-1">
             <button type="submit" disabled={saveTest.isPending} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 px-4 py-2 text-[12px] font-semibold text-white disabled:opacity-50">
               {saveTest.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} {saveTest.isPending ? 'Sending test email…' : 'Save & Test'}
@@ -243,6 +260,8 @@ export const EmailSettingsPage: React.FC = () => {
         </form>
       )}
 
+      {view?.configured && <AlertRecipientsCard view={view} />}
+
       {view?.configured && <NotificationRulesCard view={view} />}
 
       {view?.configured && (
@@ -252,7 +271,7 @@ export const EmailSettingsPage: React.FC = () => {
             <p className="text-[11.5px] text-neutral-500">None yet. Alerts go out within about 20 seconds of a detection that matches the rules above.</p>
           ) : (
             <table className="w-full text-[11.5px]">
-              <thead><tr className="text-left text-[10px] uppercase text-neutral-500"><th className="py-1">When</th><th>Type</th><th>Incident</th><th>Threat</th><th>Severity</th><th>Status</th></tr></thead>
+              <thead><tr className="text-left text-[10px] uppercase text-neutral-500"><th className="py-1">When</th><th>Type</th><th>Incident</th><th>Threat</th><th>Severity</th><th>Status</th><th>Sent to</th></tr></thead>
               <tbody>
                 {deliveries.map((d) => (
                   <tr key={d.id} className="border-t border-white/[0.05]">
@@ -261,7 +280,8 @@ export const EmailSettingsPage: React.FC = () => {
                     <td><a href={`/incidents/${d.incident_id}`} className="font-mono text-indigo-300">{d.incident_id}</a></td>
                     <td className="text-neutral-300 truncate max-w-[180px]">{d.threat_name ?? '—'}</td>
                     <td className="text-neutral-300">{d.severity}</td>
-                    <td className={d.status === 'SENT' ? 'text-emerald-300' : 'text-red-300'} title={d.error ?? ''}>{d.status}{d.attempts > 1 ? ` (${d.attempts} tries)` : ''}</td>
+                    <td className={d.status === 'SENT' ? 'text-emerald-300' : d.status === 'SKIPPED' ? 'text-amber-300' : 'text-red-300'} title={d.error ?? ''}>{d.status}{d.attempts > 1 ? ` (${d.attempts} tries)` : ''}</td>
+                    <td className="text-neutral-400 truncate max-w-[220px]" title={d.recipients.join(', ')}>{d.recipients.length ? d.recipients.join(', ') : '—'}</td>
                   </tr>
                 ))}
               </tbody>
