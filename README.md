@@ -56,6 +56,48 @@ Click any line to see which learned pattern flagged it, which document it was le
   <img src="docs/assets/screenshots/live-log-detail.png" alt="Log record detail with SENTRIX detection and simulator ground truth" width="900" />
 </p>
 
+### Threat Emulation Lab (`/knowledge/detections` → *Threats & emulations*)
+
+Training a document now runs a four-agent pipeline. The **Threat Analyst** finds the attack techniques it describes, the **Detection Engineer** writes detections (validated against normal traffic, then live automatically), the **Emulation Engineer** writes attack-simulation code, and **the Judge** runs it in the sandbox and checks that it is faithful and detected. Each threat shows its profile, detections, the code, sandbox runs and verification. A verified emulation waits for an administrator's approval before the simulators can use it. Administrators can edit the code or ask the AI to rebuild it from a short instruction.
+
+<p align="center">
+  <img src="docs/assets/screenshots/threat-emulation-lab.png" alt="Threats and emulations: pipeline progress, detections and attack emulation for a learned threat" width="900" />
+</p>
+
+Emulation code only produces synthetic lab telemetry. It runs in an isolated `sandbox` container (allow-listed imports, no network, no files, CPU and memory limits) and never sends real traffic.
+
+### Agent Floor (`/knowledge/agents`)
+
+A live 3D office where the four agents act out each training run as it happens, or replay a past one: reading the document, pinning threats on the board, writing detections and code, running the sandbox and bringing verified emulations to the approval tray. Between runs they work the live log feed like a SOC team: monitoring, stand-ups when traffic is idle, and triage when a learned detection fires. A red-team character runs the approved threats you *Simulate* from the floor, and when an alert e-mail goes out the Threat Analyst writes the report and the Judge posts it at the *Email outbox*.
+
+<p align="center">
+  <img src="docs/assets/screenshots/agent-floor-3d.png" alt="3D Agent Floor with the four AI agents and the red-team attacker" width="900" />
+</p>
+
+### SOC Assistant (`/assistant`)
+
+Ask about incidents, learned attacks or how to respond. Answers stream in word by word and stay short: a two- or three-sentence answer, then live blocks the server fills from the database (incident tables, key log evidence, steps, charts, follow-up questions). **Key evidence** shows the few log lines that matter, with the matching part highlighted, and links to the full attack report. A question asked again in different words is answered from a semantic cache, while its tables and evidence are still read live. Press **Stop** to cancel an answer.
+
+<p align="center">
+  <img src="docs/assets/screenshots/soc-assistant.png" alt="SOC Assistant answer with key log evidence and follow-up questions" width="900" />
+</p>
+
+### Attack Reports (`/reports`)
+
+A report is written automatically for every detected incident and kept up to date as more events arrive: attack window, severity, threat, source IPs, event count, status codes, the log lines behind it and recommended actions. Search by IP, incident, threat or path, and filter by date, threat and severity.
+
+<p align="center">
+  <img src="docs/assets/screenshots/reports.png" alt="Attack reports list with severity, threat, source IPs and status codes" width="900" />
+</p>
+
+### Email Alerts (`Settings > Email`)
+
+Set up SMTP with seven fields (host, port, Use TLS, username, password, from email, from name) and SENTRIX e-mails an attack report when an incident needs attention. Type alert recipients and press comma or Enter to turn each into a chip, then tick which priorities each address receives (for example, the CISO gets only CRITICAL). Rules decide when to send: CRITICAL and HIGH immediately, MEDIUM only after repeated detections, with per-threat overrides. The e-mail is a mobile-friendly TLP:AMBER report coloured by severity, sent by a dedicated background worker so it never slows the rest of the platform.
+
+<p align="center">
+  <img src="docs/assets/screenshots/email-alert-recipients.png" alt="Alert recipients as chips with per-priority routing, notification rules and recent alert emails" width="900" />
+</p>
+
 ---
 
 ## 3. Core Capabilities
@@ -80,7 +122,7 @@ Click any line to see which learned pattern flagged it, which document it was le
   - After upload choose **Start training** or **Keep as draft**. Training chunks the text (structure-aware, sentence-aligned overlap), embeds it with the open-source **IBM Granite Embedding Small R2** model (local ONNX, no API calls), extracts entities and relationships into a knowledge graph, and publishes a dual-level index.
   - Training status (`DRAFT` → `QUEUED` → `PROCESSING` → `INDEXED` / `FAILED`), stage, progress, chunk/entity/relation counts and embedding model are stored per document; a retrieval playground shows exactly what agents will retrieve (naive / local / global / hybrid / mix).
 - **Multi-Provider LLM Gateway (LiteLLM)**:
-  - Configure **OpenRouter, Groq, OpenAI, NVIDIA NIM, Ollama** or the offline engine from **Settings > AI Models** (`/settings`).
+  - Configure **OpenRouter, Groq, OpenAI, NVIDIA NIM, DeepSeek, Ollama** or the offline engine from **Settings > AI Models** (`/settings`).
   - Model browser filtered per provider with cost per 1M tokens, context window, capability tags (JSON, Tools, Reasoning, Vision, Long ctx, Fast), and curated free and low-cost picks.
   - Optional live catalog refresh from the provider (OpenRouter live pricing included).
   - Masked API key input with show/hide toggle; keys are Fernet-encrypted at rest and only ever displayed masked.
@@ -88,8 +130,15 @@ Click any line to see which learned pattern flagged it, which document it was le
   - Automatic fallback to the offline heuristic engine, with a circuit breaker, if a provider fails.
 - **Data Management**:
   - Administrators can **Delete all** records on Knowledge Base, Security Events and Incidents (which also removes their agent runs). A typed `DELETE ALL` confirmation is required, each wipe runs in one database transaction, and it is recorded in the audit log.
+- **Threat Emulation Lab & Agent Floor**:
+  - Training runs a four-agent LangGraph pipeline (Threat Analyst, Detection Engineer, Emulation Engineer, Judge) that learns new threats, writes validated detections and sandboxed attack emulations.
+  - Emulations are published only after an administrator approves them; the 3D Agent Floor shows every step live.
 - **Interactive SOC AI Assistant**:
-  - Conversational investigation chat with grounded citations linked directly to indexed NIST playbooks and MITRE guidance.
+  - Streamed, concise answers with live incident tables, key log evidence and follow-up questions; grounded citations link to indexed NIST playbooks and MITRE guidance.
+  - Semantic answer cache: the same question in other words is answered instantly, with data blocks still read live.
+- **Attack Reports & Email Alerts**:
+  - An automatic report per incident (logs, IPs, status codes, recommended actions), searchable on `/reports`.
+  - SMTP alert e-mails with severity rules, per-threat overrides and per-recipient priorities, sent by a dedicated Celery worker.
 - **Enterprise Design System**:
   - macOS-inspired dark graphite default theme with high information density, tabular figures, and zero emojis.
 
@@ -148,9 +197,10 @@ Sign in as an administrator, open **Settings > AI Models** (`http://localhost:80
 | Groq | https://console.groq.com/keys | `openai/gpt-oss-20b` (free developer tier) |
 | NVIDIA NIM | https://build.nvidia.com/settings/api-keys | `nvidia/nemotron-3.5-super-vl-120b-a12b` |
 | OpenAI | https://platform.openai.com/api-keys | `gpt-6-luna` ($0.10 / $0.50 per 1M tokens) |
+| DeepSeek | https://platform.deepseek.com/api_keys | `deepseek-v4-flash` ($0.14 / $0.28 per 1M tokens) |
 | Ollama | none (self-hosted) | `qwen3:8b` at `http://host.docker.internal:11434` |
 
-Keys can alternatively be supplied as environment variables (`OPENROUTER_API_KEY`, `GROQ_API_KEY`, `OPENAI_API_KEY`, `NVIDIA_NIM_API_KEY` with `AI_PROVIDER` / `AI_MODEL`). Settings saved in the UI take precedence. Set a dedicated `LLM_ENCRYPTION_KEY` in production.
+Keys can alternatively be supplied as environment variables (`OPENROUTER_API_KEY`, `GROQ_API_KEY`, `OPENAI_API_KEY`, `NVIDIA_NIM_API_KEY`, `DEEPSEEK_API_KEY` with `AI_PROVIDER` / `AI_MODEL`). Settings saved in the UI take precedence. Set a dedicated `LLM_ENCRYPTION_KEY` in production.
 
 ### Step 3b: Watch Live Web Logs
 1. Open **Live Log Console** (`http://localhost:8080/logs`) and click **Start traffic** to stream synthetic access logs from the fictional `shop.sentrix.lab` application.
@@ -164,6 +214,15 @@ Keys can alternatively be supplied as environment variables (`OPENROUTER_API_KEY
 2. Open **Learned Detections** (`/knowledge/detections`) to see what was learned and from which document, test a log line, or disable a pattern.
 3. Back on **Live Log Console**, the attack that was *missed* is now caught, usually on its first request.
 4. On an incident, mark it **Real threat** or **False positive**. The learned patterns behind it gain or lose confidence; patterns that keep producing false positives are suppressed automatically.
+
+### Step 3d: Approve and Simulate a Learned Threat
+1. Open **Learned Detections > Threats & emulations** and pick a threat. Read its detections and the emulation code, check the sandbox run and verification, then **Approve & publish** (or **Reject**, edit the code, or **Rebuild with AI**).
+2. Open **Agent Floor** (`/knowledge/agents`) and click **Simulate here** on an approved threat. The red-team character runs it in the lab, its synthetic logs stream into `/logs`, and the agents catch it with the patterns they learned.
+
+### Step 3e (Optional): Email Alerts
+1. Open **Settings > Email** (`/settings/email`), fill in the seven SMTP fields (for Gmail: `smtp.gmail.com`, port `587`, Use TLS on, and an app password) and click **Save & Test**.
+2. In **Alert recipients**, type each address and press comma or Enter, tick the priorities each one receives, and click **Save recipients**.
+3. Adjust **When SENTRIX emails** (per severity and per threat) and check the layout in **Email preview**. Sent, skipped and failed e-mails appear in **Recent alert emails**.
 
 ### Step 4 (Optional): Add Your Own Threat Knowledge
 1. Open **Knowledge Base** (`http://localhost:8080/knowledge`) and click **Add knowledge**.
