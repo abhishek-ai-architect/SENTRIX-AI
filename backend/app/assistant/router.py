@@ -1,6 +1,9 @@
+import json
+import logging
 from typing import List
 import uuid
 from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.assistant.schemas import (
@@ -11,10 +14,12 @@ from app.assistant.schemas import (
 )
 from app.assistant.service import AssistantService
 from app.auth.dependencies import get_current_user
-from app.core.database import get_db
+from app.core.database import AsyncSessionLocal, get_db
+from app.core.exceptions import NotFoundException
 from app.models.user import User
 
 router = APIRouter(tags=["SOC AI Assistant Chat"])
+logger = logging.getLogger(__name__)
 
 
 @router.get("/assistant/sessions", response_model=List[ChatSessionResponse])
@@ -72,3 +77,35 @@ async def post_chat_message(
     )
     return ChatMessageResponse.model_validate(msg)
 
+
+
+@router.post("/assistant/sessions/{session_id}/messages/stream")
+async def stream_chat_message(
+    session_id: uuid.UUID,
+    payload: SendMessageRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Answer as an NDJSON stream: start, status*, delta* (answer text as it is written), blocks,
+    done (the saved message) or error. Repeated questions with the same meaning come from the cache."""
+    await AssistantService.get_messages(db, session_id, current_user)  # 404 before the stream starts
+
+    async def events():
+        # The stream outlives the request's dependency scope, so it uses its own session.
+        async with AsyncSessionLocal() as session:
+            try:
+                async for event in AssistantService.answer_stream(
+                    session, session_id, current_user, payload.content, payload.incident_id,
+                    payload.answers, payload.reply_to,
+                ):
+                    event.pop("_message", None)
+                    yield json.dumps(event, default=str) + "\n"
+            except NotFoundException:
+                yield json.dumps({"type": "error", "message": "Chat session not found"}) + "\n"
+            except Exception as exc:  # report instead of cutting the stream
+                logger.exception("Assistant stream failed")
+                await session.rollback()
+                yield json.dumps({"type": "error", "message": f"The assistant could not answer ({exc.__class__.__name__})"}) + "\n"
+
+    return StreamingResponse(events(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

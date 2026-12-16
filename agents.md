@@ -162,7 +162,7 @@ Every agent node calls `LLMClient.generate_response(system_prompt, user_prompt, 
 | Ollama | `ollama_chat/` | Local (free) | `qwen3:8b`, `gpt-oss:20b` |
 | Offline engine | n/a | Always | `sentrix-heuristic-v1` |
 
-Prices are USD per 1M input/output tokens. For agent workloads, prefer models tagged `json_mode`: the client requests `response_format=json_object` when supported, and otherwise extracts the first JSON object from the completion. The SOC Assistant also uses `json_mode=True`: it answers with UI blocks (text, stats, charts, incident tables, learned-attack cards, steps, clarifying questions) whose data the server fills from the database; see `skills/sentrix-soc-assistant/SKILL.md` section 5 and `architecture.md` section 10.8.
+Prices are USD per 1M input/output tokens. For agent workloads, prefer models tagged `json_mode`: the client requests `response_format=json_object` when supported, and otherwise extracts the first JSON object from the completion. The SOC Assistant streams its answer instead: a short, to-the-point markdown answer (token by token, NDJSON), then UI blocks (stats, charts, incident tables, key log evidence, learned-attack cards, steps, clarifying questions) whose data the server fills from the database. Repeated questions with the same meaning are served from a semantic cache (local embeddings plus an exact match on severity, time window, IDs and intent, invalidated when the SOC state changes); see `skills/sentrix-soc-assistant/SKILL.md` section 5 and `architecture.md` section 10.8.
 
 The provider-qualified model label (for example `openrouter/google/gemma-4-31b-it:free`) is persisted on `agent_runs.model_used` and `chat_messages.model` for auditability.
 

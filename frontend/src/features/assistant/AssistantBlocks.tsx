@@ -373,6 +373,50 @@ const QuestionBlock: React.FC<{
   );
 };
 
+// ------------------------------------------------------------------------------ evidence
+/** A log line with the spans a learned detection matched highlighted. */
+const HighlightedLine: React.FC<{ line: string; spans?: number[][] }> = ({ line, spans }) => {
+  const parts: React.ReactNode[] = [];
+  let at = 0;
+  for (const [start, end] of [...(spans ?? [])].sort((a, b) => a[0] - b[0])) {
+    if (start < at || end <= start) continue;
+    if (start > at) parts.push(line.slice(at, start));
+    parts.push(<mark key={start} className="bg-amber-400/25 text-amber-100 rounded-[3px] px-0.5">{line.slice(start, end)}</mark>);
+    at = end;
+  }
+  parts.push(line.slice(at));
+  return <>{parts}</>;
+};
+
+const EvidenceBlock: React.FC<{ b: Extract<AssistantBlock, { type: 'evidence' }> }> = ({ b }) => {
+  if (b.error) return <p className="text-[11.5px] text-neutral-500">{b.error}</p>;
+  const lines = b.lines ?? [];
+  const more = Math.max(0, (b.total ?? lines.length) - lines.length);
+  return (
+    <section className="rounded-xl border border-white/[0.07] bg-[#0B0E15] overflow-hidden" aria-label={`Evidence for ${b.incident}`}>
+      <div className="flex items-center gap-2 px-3 py-1.5 border-b border-white/[0.06] text-[11px]">
+        <FileText className="w-3.5 h-3.5 text-amber-300" />
+        <span className="font-semibold text-neutral-200">Key evidence</span>
+        {b.incident && <Link to={`/incidents/${b.incident}`} className="font-mono text-indigo-300 hover:text-white">{b.incident}</Link>}
+        {b.detections?.length ? <span className="text-neutral-500 truncate">· {b.detections.join(', ')}</span> : null}
+      </div>
+      <ol className="px-3 py-2 space-y-1 font-mono text-[11px] leading-relaxed">
+        {lines.map((l, i) => (
+          <li key={i} className="flex gap-2 min-w-0">
+            <span className="text-neutral-600 shrink-0">{l.time ? utc(l.time, false) : '—'}</span>
+            <span className="text-neutral-300 break-all"><HighlightedLine line={l.line} spans={l.highlights} /></span>
+          </li>
+        ))}
+      </ol>
+      {b.report_id && (
+        <Link to={`/reports/${b.report_id}`} className="flex items-center gap-1 px-3 py-1.5 border-t border-white/[0.06] text-[10.5px] text-indigo-300 hover:text-white">
+          {more ? `${more} more log line${more === 1 ? '' : 's'} in the attack report` : 'Open the attack report'} <ArrowRight className="w-3 h-3" />
+        </Link>
+      )}
+    </section>
+  );
+};
+
 // ------------------------------------------------------------------------------ renderer
 export const AssistantBlocks: React.FC<{
   blocks: AssistantBlock[];
@@ -450,6 +494,8 @@ export const AssistantBlocks: React.FC<{
             return <IncidentsBlock key={key} b={b} />;
           case 'threats':
             return <ThreatsBlock key={key} b={b} />;
+          case 'evidence':
+            return <EvidenceBlock key={key} b={b} />;
           case 'question':
             return <QuestionBlock key={key} b={b} messageId={messageId} answered={answers[b.id] ?? (isLatest ? null : 'Skipped')} handlers={handlers} />;
           case 'actions':

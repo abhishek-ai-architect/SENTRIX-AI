@@ -189,3 +189,29 @@ def overview_text(o: Dict[str, Any]) -> str:
                          f"{t['detection_hits']} hits, last detected {str(t['last_detected'])[:16] if t['last_detected'] else 'never'}; {timing}"
                          f"{'; can be simulated' if t['simulatable'] else ''}")
     return "\n".join(lines)
+
+
+async def evidence(db: AsyncSession, incident_id: str, limit: int = 3) -> Optional[Dict[str, Any]]:
+    """The few log lines that prove an incident (lines where a learned detection matched first,
+    newest first, one per distinct request), not the whole log: the report keeps the rest."""
+    rep = (await db.execute(select(Report).where(and_(Report.incident_id == incident_id, Report.source == "AUTO"))
+                            .limit(1))).scalars().first()
+    data = (rep.data_json or {}) if rep else {}
+    logs = data.get("logs") or []
+    if not logs:
+        return None
+    seen, picked = set(), []
+    ranked = sorted(enumerate(logs), key=lambda p: (not p[1].get("highlights"), -p[0]))
+    for _, entry in ranked:
+        sig = (entry.get("method"), entry.get("path"), entry.get("status")) if entry.get("path") else entry.get("line")
+        if sig in seen or not entry.get("line"):
+            continue
+        seen.add(sig)
+        picked.append({k: entry.get(k) for k in ("time", "line", "highlights", "status", "source_ip", "matched")})
+        if len(picked) >= max(1, min(limit, 5)):
+            break
+    picked.sort(key=lambda e: e.get("time") or "")
+    counts = data.get("counts") or {}
+    return {"incident": incident_id, "report_id": rep.id, "summary": data.get("summary"),
+            "lines": picked, "total": int(counts.get("events") or len(logs)),
+            "detections": [d.get("name") for d in (data.get("detections") or [])[:3]]}

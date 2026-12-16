@@ -264,7 +264,15 @@ export interface ChatMessage {
   /** Generative UI: the answer as typed blocks (assistant messages). */
   blocks?: AssistantBlock[] | null;
   /** A user message that answers a question block: { answers, reply_to }. */
-  meta?: { answers?: Record<string, unknown> | null; reply_to?: string | null } | null;
+  meta?: {
+    answers?: Record<string, unknown> | null;
+    reply_to?: string | null;
+    /** Answered from the semantic cache: the earlier question with the same meaning. */
+    cached?: boolean;
+    similarity?: number;
+    cached_question?: string;
+    cached_at?: number;
+  } | null;
   created_at: string;
 }
 
@@ -335,6 +343,17 @@ export type AssistantBlock =
     }
   | { type: 'incidents'; title?: string; filter: Record<string, unknown>; rows?: AssistantIncidentRow[]; error?: string }
   | { type: 'threats'; title?: string; key?: string | null; items?: AssistantThreatCard[]; error?: string }
+  | {
+      type: 'evidence';
+      incident: string | null;
+      limit?: number;
+      report_id?: string;
+      summary?: string;
+      lines?: { time?: string | null; line: string; highlights?: number[][]; status?: number | string | null; source_ip?: string | null; matched?: string[] }[];
+      total?: number;
+      detections?: string[];
+      error?: string;
+    }
   | {
       type: 'question';
       id: string;
@@ -454,6 +473,8 @@ export interface EmailSettingsView {
   host?: string;
   port?: number;
   security?: SmtpSecurity;
+  /** EMAIL_SMTP_USE_TLS: STARTTLS (implicit TLS on port 465); false = plain connection. */
+  use_tls?: boolean;
   username?: string | null;
   password_set?: boolean;
   password_masked?: string | null;
@@ -472,17 +493,15 @@ export interface EmailSettingsView {
   updated_at?: string | null;
 }
 
+/** The SMTP settings an administrator enters (alerts are sent to the From address). */
 export interface EmailSettingsInput {
   host: string;
   port: number;
-  security: SmtpSecurity;
+  use_tls: boolean;
   username?: string | null;
   password?: string | null;
   from_email: string;
   from_name: string;
-  recipients: string[];
-  enabled: boolean;
-  test_recipient?: string | null;
 }
 
 export type AlertSeverity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
@@ -1233,3 +1252,12 @@ export interface EmulationSdk {
   max_code_bytes: number;
   surfaces: EmulationSurface[];
 }
+
+/** One event of the assistant's NDJSON answer stream. */
+export type ChatStreamEvent =
+  | { type: 'start'; user_message: ChatMessage }
+  | { type: 'status'; stage: string; text: string }
+  | { type: 'delta'; text: string }
+  | { type: 'blocks'; blocks: AssistantBlock[] }
+  | { type: 'done'; message: ChatMessage }
+  | { type: 'error'; message: string };

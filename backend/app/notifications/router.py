@@ -16,16 +16,17 @@ router = APIRouter(prefix="/settings/email", tags=["Email Notifications"])
 class EmailSettingsRequest(BaseModel):
     host: str = Field(..., max_length=255)
     port: int = Field(587, ge=1, le=65535)
-    security: str = Field("STARTTLS", description="NONE, STARTTLS or SSL")
+    use_tls: Optional[bool] = Field(None, description="EMAIL_SMTP_USE_TLS: STARTTLS (or implicit TLS on port 465); false = plain")
+    security: Optional[str] = Field(None, description="Legacy: NONE, STARTTLS or SSL (use_tls takes precedence)")
     username: Optional[str] = Field(None, max_length=255)
     password: Optional[str] = Field(None, max_length=512, description="Leave empty to keep the stored password")
     from_email: str = Field(..., max_length=255)
     from_name: str = Field("SENTRIX AI", max_length=128)
-    recipients: List[str] = Field(default_factory=list)
+    recipients: Optional[List[str]] = Field(None, description="Optional; alerts go to from_email when omitted")
     alert_severities: Optional[List[str]] = Field(None, description="Legacy: severities to email immediately (use rules)")
     rules: Optional[Dict[str, Any]] = Field(None, description="Notification rules; omitted keeps the current (or default) rules")
     enabled: bool = True
-    test_recipient: Optional[str] = Field(None, max_length=255, description="Send the test here instead of to every recipient")
+    test_recipient: Optional[str] = Field(None, max_length=255, description="Optional; the test goes to from_email when omitted")
 
 
 class TestRequest(BaseModel):

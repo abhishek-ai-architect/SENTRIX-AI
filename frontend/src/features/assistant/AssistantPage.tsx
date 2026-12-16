@@ -14,12 +14,14 @@ import {
   Send,
   ShieldAlert,
   Sparkles,
+  Square,
   User as UserIcon,
+  Zap,
 } from 'lucide-react';
 import { Markdown } from '@/components/ui/Markdown';
 import { api } from '@/services/api/apiClient';
 import { useNotificationStore } from '@/stores/notificationStore';
-import type { ChatMessage } from '@/types';
+import type { AssistantBlock, ChatMessage, ChatStreamEvent } from '@/types';
 import { AssistantBlocks, type BlockHandlers } from './AssistantBlocks';
 
 const SUGGESTIONS = [
@@ -29,23 +31,29 @@ const SUGGESTIONS = [
   { icon: Sparkles, text: 'How do I contain the latest incident?' },
 ];
 
-const STAGES = ['Reading the live incident feed…', 'Searching the knowledge graph…', 'Composing your answer…'];
-
-const Thinking: React.FC = () => {
-  const [n, setN] = useState(0);
-  useEffect(() => {
-    const t = window.setInterval(() => setN((x) => Math.min(x + 1, STAGES.length - 1)), 1400);
-    return () => window.clearInterval(t);
-  }, []);
-  return (
-    <div className="flex gap-3 items-start" role="status" aria-live="polite">
-      <div className="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center text-white shrink-0 animate-pulse"><Bot className="w-4 h-4" /></div>
-      <div className="rounded-2xl rounded-tl-sm border border-white/[0.08] bg-[#181D29] px-4 py-2.5 text-[12px] text-neutral-300 flex items-center gap-2.5">
-        <span className="flex gap-1">{[0, 1, 2].map((i) => <span key={i} className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-bounce" style={{ animationDelay: `${i * 120}ms` }} />)}</span>
-        {STAGES[n]}
-      </div>
+/** Shown until the first words of the answer arrive: what the server is doing right now. */
+const Thinking: React.FC<{ status: string }> = ({ status }) => (
+  <div className="flex gap-3 items-start" role="status" aria-live="polite">
+    <div className="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center text-white shrink-0 animate-pulse"><Bot className="w-4 h-4" /></div>
+    <div className="rounded-2xl rounded-tl-sm border border-white/[0.08] bg-[#181D29] px-4 py-2.5 text-[12px] text-neutral-300 flex items-center gap-2.5">
+      <span className="flex gap-1">{[0, 1, 2].map((i) => <span key={i} className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-bounce" style={{ animationDelay: `${i * 120}ms` }} />)}</span>
+      {status}…
     </div>
-  );
+  </div>
+);
+
+interface Pending {
+  content: string;
+  answer: boolean;
+  status: string;
+  text: string;
+  blocks: AssistantBlock[];
+}
+
+const minutesAgo = (epochSeconds?: number) => {
+  if (!epochSeconds) return '';
+  const m = Math.max(0, Math.round((Date.now() / 1000 - epochSeconds) / 60));
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
 };
 
 export const AssistantPage: React.FC = () => {
@@ -55,7 +63,8 @@ export const AssistantPage: React.FC = () => {
   const { addToast } = useNotificationStore();
   const [activeSessionId, setActiveSessionId] = useState<string | null>(sessionId || null);
   const [inputText, setInputText] = useState('');
-  const [pending, setPending] = useState<{ content: string; answer?: string } | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -79,7 +88,11 @@ export const AssistantPage: React.FC = () => {
 
   useEffect(() => {
     endRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' });
-  }, [messages.length, pending]);
+  }, [messages.length, !!pending]);
+  // follow the answer while it is being written
+  useEffect(() => {
+    if (pending) endRef.current?.scrollIntoView?.({ block: 'end' });
+  }, [pending?.text.length, pending?.blocks.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // answers given to question blocks, by assistant message id
   const answers = useMemo(() => {
@@ -109,23 +122,49 @@ export const AssistantPage: React.FC = () => {
     async (content: string, answer?: { answers: Record<string, unknown>; reply_to: string }) => {
       const text = content.trim();
       if (!text || pending) return;
-      setPending({ content: text, answer: answer ? text : undefined });
+      setPending({ content: text, answer: !!answer, status: 'Reading the live SOC data', text: '', blocks: [] });
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      let sid: string | null = null;
+      const got: { user: ChatMessage | null; done: ChatMessage | null; failure: string | null } = { user: null, done: null, failure: null };
+      const onEvent = (ev: ChatStreamEvent) => {
+        if (ev.type === 'start') got.user = ev.user_message;
+        else if (ev.type === 'status') setPending((p) => p && { ...p, status: ev.text });
+        else if (ev.type === 'delta') setPending((p) => p && { ...p, text: p.text + ev.text });
+        else if (ev.type === 'blocks') setPending((p) => p && { ...p, blocks: ev.blocks });
+        else if (ev.type === 'done') got.done = ev.message;
+        else if (ev.type === 'error') got.failure = ev.message;
+      };
       try {
-        const sid = await ensureSession();
-        await api.sendChatMessage(sid, text, undefined, answer);
-        await qc.invalidateQueries({ queryKey: ['chatMessages', sid] });
-        await qc.invalidateQueries({ queryKey: ['chatSessions'] });
+        sid = await ensureSession();
+        await api.streamChatMessage(sid, text, onEvent, { answer, signal: ctrl.signal });
+        if (got.done) {
+          const saved = [got.user, got.done].filter((m): m is ChatMessage => !!m);
+          qc.setQueryData<ChatMessage[]>(['chatMessages', sid], (old) => [...(old ?? []), ...saved]);
+        } else {
+          throw new Error(got.failure || 'The answer was cut off. Try again.');
+        }
       } catch (err) {
-        addToast({ type: 'error', title: 'The assistant could not answer', message: (err as Error).message || 'Try again.' });
-        setInputText((t) => t || (answer ? '' : text));
+        if (ctrl.signal.aborted) {
+          addToast({ type: 'info', title: 'Stopped', message: 'The answer was not saved.' });
+        } else {
+          addToast({ type: 'error', title: 'The assistant could not answer', message: (err as Error).message || 'Try again.' });
+        }
+        if (!answer) setInputText((t) => t || text);
       } finally {
+        abortRef.current = null;
         setPending(null);
+        if (sid) {
+          qc.invalidateQueries({ queryKey: ['chatMessages', sid] });
+          qc.invalidateQueries({ queryKey: ['chatSessions'] });
+        }
         inputRef.current?.focus();
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [pending, activeSessionId],
   );
+  const stop = () => abortRef.current?.abort();
 
   const handlers: BlockHandlers = {
     busy: !!pending,
@@ -229,6 +268,12 @@ export const AssistantPage: React.FC = () => {
                   ) : (
                     <div className="rounded-2xl rounded-tl-sm border border-white/[0.08] bg-[#181D29] p-4"><Markdown text={m.content} /></div>
                   )}
+                  {m.meta?.cached && (
+                    <p className="mt-2 inline-flex items-center gap-1.5 text-[10.5px] text-neutral-500" title={m.meta.cached_question ? `Same meaning as: “${m.meta.cached_question}”` : undefined}>
+                      <Zap className="w-3 h-3 text-amber-300" />
+                      Saved answer to the same question{m.meta.cached_at ? ` (${minutesAgo(m.meta.cached_at)})` : ''}; tables and evidence are live.
+                    </p>
+                  )}
                   {m.citations && m.citations.length > 0 && (
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <span className="text-[10px] uppercase tracking-wide text-neutral-500">Sources</span>
@@ -247,10 +292,22 @@ export const AssistantPage: React.FC = () => {
           {pending && (
             <>
               <div className="flex gap-3 justify-end">
-                <div className={clsx('max-w-[70%] rounded-2xl rounded-tr-sm px-4 py-2.5 text-[12.5px]', pending.answer ? 'bg-emerald-600/20 border border-emerald-500/30 text-emerald-50' : 'bg-indigo-600/70 text-white')}>{pending.content}</div>
+                <div className={clsx('max-w-[70%] rounded-2xl rounded-tr-sm px-4 py-2.5 text-[12.5px]', pending.answer ? 'bg-emerald-600/20 border border-emerald-500/30 text-emerald-50' : 'bg-indigo-600 text-white')}>{pending.content}</div>
                 <div className="w-7 h-7 rounded-lg bg-[#22293A] border border-white/[0.1] flex items-center justify-center text-neutral-300 shrink-0"><UserIcon className="w-4 h-4" /></div>
               </div>
-              <Thinking />
+              {pending.text || pending.blocks.length ? (
+                <div className="flex gap-3">
+                  <div className="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center text-white shrink-0 shadow-md"><Bot className="w-4 h-4" /></div>
+                  <article className="flex-1 min-w-0 max-w-4xl space-y-2.5" aria-label="Assistant answer (being written)" aria-busy="true">
+                    {pending.text && <Markdown text={`${pending.text.trimEnd()}${pending.blocks.length ? '' : ' ▍'}`} />}
+                    {pending.blocks.length > 0 && (
+                      <AssistantBlocks blocks={pending.blocks} messageId="pending" answers={{}} handlers={{ ...handlers, busy: true }} isLatest />
+                    )}
+                  </article>
+                </div>
+              ) : (
+                <Thinking status={pending.status} />
+              )}
             </>
           )}
           <div ref={endRef} />
@@ -274,11 +331,16 @@ export const AssistantPage: React.FC = () => {
               disabled={!!pending}
               className="flex-1 resize-none bg-transparent text-[12.5px] text-neutral-100 placeholder-neutral-500 focus:outline-none py-1"
             />
-            <button type="submit" disabled={!inputText.trim() || !!pending} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-40" aria-label="Send">
-              <Send className="w-3.5 h-3.5" /> Send
-            </button>
+            {pending ? (
+              <button type="button" onClick={stop} className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.15] bg-white/[0.06] hover:bg-white/[0.1] px-3 py-1.5 text-[12px] font-semibold text-white" aria-label="Stop the answer">
+                <Square className="w-3 h-3 fill-current" /> Stop
+              </button>
+            ) : (
+              <button type="submit" disabled={!inputText.trim()} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-40" aria-label="Send">
+                <Send className="w-3.5 h-3.5" /> Send
+              </button>
+            )}
           </div>
-          <p className="mt-1.5 text-[10px] text-neutral-600">Response actions are recommendations: anything that changes systems is simulated and needs an analyst's approval.</p>
         </form>
       </div>
     </div>

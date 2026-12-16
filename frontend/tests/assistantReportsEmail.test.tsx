@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { api } from '../src/services/api/apiClient';
@@ -11,7 +11,7 @@ import { EmailSettingsPage } from '../src/features/settings/EmailSettingsPage';
 import { ReportsPage } from '../src/features/reports/ReportsPage';
 import { ReportDetailPage } from '../src/features/reports/ReportDetailPage';
 import { Markdown } from '../src/components/ui/Markdown';
-import type { ChatMessage, EmailSettingsView, Report } from '../src/types';
+import type { ChatMessage, ChatStreamEvent, EmailSettingsView, Report } from '../src/types';
 
 const NOW = new Date().toISOString();
 
@@ -58,7 +58,7 @@ describe('SOC Assistant generative UI', () => {
       { id: 'm1', session_id: 's1', role: 'user', content: 'What happened?', created_at: NOW },
       assistantAnswer,
     ]);
-    const send = vi.spyOn(api, 'sendChatMessage').mockResolvedValue({} as never);
+    const send = vi.spyOn(api, 'streamChatMessage').mockResolvedValue(undefined);
     renderAt('/assistant/s1', <Route path="/assistant/:sessionId" element={<AssistantPage />} />);
 
     expect(await screen.findByText('Open incidents')).toBeInTheDocument();
@@ -71,7 +71,8 @@ describe('SOC Assistant generative UI', () => {
     expect(go).toBeDisabled();
     fireEvent.click(within(q).getByRole('radio', { name: /INC-2026-1111/ }));
     fireEvent.click(go);
-    await waitFor(() => expect(send).toHaveBeenCalledWith('s1', 'INC-2026-1111', undefined, { answers: { range: 'INC-2026-1111' }, reply_to: 'm2' }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith('s1', 'INC-2026-1111', expect.any(Function),
+      expect.objectContaining({ answer: { answers: { range: 'INC-2026-1111' }, reply_to: 'm2' } })));
   });
 
   it('shows an answered question as answered', async () => {
@@ -89,15 +90,74 @@ describe('SOC Assistant generative UI', () => {
   it('offers a calendar for a date-range question', async () => {
     vi.spyOn(api, 'getChatSessions').mockResolvedValue([{ id: 's1', title: 't', created_at: NOW, updated_at: NOW }] as never);
     vi.spyOn(api, 'getChatMessages').mockResolvedValue([{ ...assistantAnswer, blocks: [{ type: 'question', id: 'when', prompt: 'Which dates?', kind: 'date_range', options: [] }] }]);
-    const send = vi.spyOn(api, 'sendChatMessage').mockResolvedValue({} as never);
+    const send = vi.spyOn(api, 'streamChatMessage').mockResolvedValue(undefined);
     renderAt('/assistant/s1', <Route path="/assistant/:sessionId" element={<AssistantPage />} />);
     const q = await screen.findByRole('region', { name: 'Which dates?' });
     fireEvent.click(within(q).getByRole('button', { name: /Date range/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Last 7 days' }));
     fireEvent.click(within(q).getByRole('button', { name: /Continue/ }));
     await waitFor(() => expect(send).toHaveBeenCalled());
-    const [, , , answer] = send.mock.calls[0];
-    expect((answer!.answers.when as { from: string; to: string }).from).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const [, , , options] = send.mock.calls[0];
+    expect((options!.answer!.answers.when as { from: string; to: string }).from).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('streams the answer as it is written, then shows the saved message', async () => {
+    vi.spyOn(api, 'getChatSessions').mockResolvedValue([{ id: 's1', title: 't', created_at: NOW, updated_at: NOW }] as never);
+    let stored: ChatMessage[] = [];
+    vi.spyOn(api, 'getChatMessages').mockImplementation(async () => stored);
+    let emit: (e: ChatStreamEvent) => void = () => {};
+    let finish: () => void = () => {};
+    const stream = vi.spyOn(api, 'streamChatMessage').mockImplementation((_s, _c, onEvent) => {
+      emit = onEvent;
+      return new Promise<void>((resolve) => { finish = resolve; });
+    });
+    renderAt('/assistant/s1', <Route path="/assistant/:sessionId" element={<AssistantPage />} />);
+    fireEvent.change(await screen.findByLabelText('Message the SOC Assistant'), { target: { value: 'Which incident first?' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(stream).toHaveBeenCalled());
+
+    act(() => emit({ type: 'status', stage: 'model', text: 'Writing the answer' }));
+    expect(await screen.findByText(/Writing the answer/)).toBeInTheDocument();
+    act(() => emit({ type: 'delta', text: 'Contain **INC-2026-4096** ' }));
+    const live = await screen.findByRole('article', { name: 'Assistant answer (being written)' });
+    expect(live).toHaveTextContent('Contain INC-2026-4096');
+    act(() => emit({ type: 'delta', text: 'first: CRITICAL SQLi, 11 events.' }));
+    expect(live).toHaveTextContent('first: CRITICAL SQLi, 11 events.');
+    expect(screen.getByRole('button', { name: 'Stop the answer' })).toBeInTheDocument();
+
+    const user: ChatMessage = { id: 'u1', session_id: 's1', role: 'user', content: 'Which incident first?', created_at: NOW };
+    const done: ChatMessage = {
+      id: 'a1', session_id: 's1', role: 'assistant', content: 'md', model: 'openai/x · cached', created_at: NOW, citations: [],
+      meta: { cached: true, similarity: 0.95, cached_question: 'What should we contain first?', cached_at: Date.now() / 1000 - 120 },
+      blocks: [
+        { type: 'text', markdown: 'Contain **INC-2026-4096** first: CRITICAL SQLi, 11 events.' },
+        { type: 'evidence', incident: 'INC-2026-4096', report_id: 'auto-INC-2026-4096', total: 11, detections: ['union select in query'],
+          lines: [{ time: NOW, line: 'GET /api/products?id=1 UNION SELECT password', highlights: [[23, 35]] }] },
+      ],
+    };
+    stored = [user, done];
+    act(() => { emit({ type: 'start', user_message: user }); emit({ type: 'done', message: done }); finish(); });
+    const saved = await screen.findByRole('article', { name: 'Assistant answer' });
+    expect(within(saved).getByRole('region', { name: 'Evidence for INC-2026-4096' })).toHaveTextContent('UNION SELECT');
+    expect(within(saved).getByText('UNION SELECT').tagName).toBe('MARK');
+    expect(within(saved).getByRole('link', { name: /10 more log lines in the attack report/ })).toHaveAttribute('href', '/reports/auto-INC-2026-4096');
+    expect(within(saved).getByText(/Saved answer to the same question \(2 min ago\)/)).toBeInTheDocument();
+    expect(screen.queryByText(/needs an analyst's approval/)).not.toBeInTheDocument();
+  });
+
+  it('stops an answer and gives the question back', async () => {
+    vi.spyOn(api, 'getChatSessions').mockResolvedValue([{ id: 's1', title: 't', created_at: NOW, updated_at: NOW }] as never);
+    vi.spyOn(api, 'getChatMessages').mockResolvedValue([]);
+    vi.spyOn(api, 'streamChatMessage').mockImplementation((_s, _c, _e, opts) => new Promise<void>((_r, reject) => {
+      opts?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+    }));
+    renderAt('/assistant/s1', <Route path="/assistant/:sessionId" element={<AssistantPage />} />);
+    const box = await screen.findByLabelText('Message the SOC Assistant');
+    fireEvent.change(box, { target: { value: 'Explain the latest incident' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop the answer' }));
+    await waitFor(() => expect(box).toHaveValue('Explain the latest incident'));
+    expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
   });
 });
 
@@ -114,7 +174,7 @@ describe('Markdown', () => {
 
 // ------------------------------------------------------------------------------ email settings
 const saved: EmailSettingsView = {
-  configured: true, host: 'smtp.example.com', port: 587, security: 'STARTTLS', username: 'soc', password_set: true, password_masked: '••••••••ss',
+  configured: true, host: 'smtp.example.com', port: 587, security: 'STARTTLS', use_tls: true, username: 'soc', password_set: true, password_masked: '••••••••ss',
   from_email: 'soc@example.com', from_name: 'SENTRIX AI', recipients: ['ops@example.com'], alert_severities: ['CRITICAL', 'HIGH'], enabled: true,
   last_test_at: NOW, last_test_ok: true, updated_by: 'admin', updated_at: NOW,
 };
@@ -133,24 +193,32 @@ describe('Email notification settings', () => {
       .mockResolvedValueOnce({ success: true, saved: true, latency_ms: 40, sent_to: ['ops@example.com'], settings: saved });
     renderAt('/settings/email', <Route path="/settings/email" element={<EmailSettingsPage />} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Save & Test' }));
-    expect(await screen.findByText('Required')).toBeInTheDocument(); // validation before any request
+    // only the SMTP settings: host, port, TLS, username, password, from email, from name
+    const form = await screen.findByRole('form', { name: 'Email settings form' });
+    expect(within(form).queryByLabelText(/Recipients/)).not.toBeInTheDocument();
+    expect(within(form).queryByRole('radiogroup')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('SMTP host')).toHaveValue('smtp.gmail.com');
+    expect(screen.getByLabelText('SMTP port')).toHaveValue(587);
+    expect(screen.getByRole('switch', { name: 'Use TLS' })).toHaveAttribute('aria-checked', 'true');
+    expect(form).toHaveTextContent('EMAIL_SMTP_HOST');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Test' }));
+    expect(await screen.findByText('Enter a valid email address')).toBeInTheDocument(); // validation before any request
     expect(saveTest).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Gmail / Google Workspace' }));
-    expect(screen.getByLabelText('SMTP host')).toHaveValue('smtp.gmail.com');
-    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'soc@example.com' } });
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'app-pass' } });
-    fireEvent.change(screen.getByLabelText('From address'), { target: { value: 'soc@example.com' } });
-    fireEvent.change(screen.getByLabelText('Recipients'), { target: { value: 'ops@example.com' } });
-    fireEvent.keyDown(screen.getByLabelText('Recipients'), { key: 'Enter' });
+    fireEvent.change(screen.getByLabelText('SMTP username'), { target: { value: 'soc@example.com' } });
+    fireEvent.change(screen.getByLabelText('SMTP password'), { target: { value: 'app-pass' } });
+    fireEvent.change(screen.getByLabelText('From email'), { target: { value: 'soc@example.com' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save & Test' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was saved');
-    expect(saveTest.mock.calls[0][0]).toMatchObject({ host: 'smtp.gmail.com', port: 587, password: 'app-pass', recipients: ['ops@example.com'] });
+    expect(saveTest.mock.calls[0][0]).toEqual({ host: 'smtp.gmail.com', port: 587, use_tls: true, username: 'soc@example.com',
+      password: 'app-pass', from_email: 'soc@example.com', from_name: 'SENTRIX AI' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Save & Test' }));
     expect(await screen.findByText('Test email sent. Settings saved.')).toBeInTheDocument();
-    expect(await screen.findByRole('region', { name: 'Current email settings' })).toHaveTextContent('smtp.example.com:587');
+    const current = await screen.findByRole('region', { name: 'Current email settings' });
+    expect(current).toHaveTextContent('smtp.example.com');
+    expect(current).toHaveTextContent('Yes (STARTTLS)');
   });
 
   it('shows saved settings with the password masked, and edits keep it unless retyped', async () => {
@@ -164,11 +232,11 @@ describe('Email notification settings', () => {
     expect(screen.getByRole('list', { name: 'Rules in effect' })).toHaveTextContent('CRITICAL incidents: email immediately');
     expect(current).not.toHaveTextContent('app-pass');
     fireEvent.click(within(current).getByRole('button', { name: /Edit/ }));
-    expect(screen.getByLabelText('Password')).toHaveValue('');
-    fireEvent.click(screen.getByRole('radio', { name: 'SSL/TLS' }));
-    expect(screen.getByLabelText('Port')).toHaveValue(465);
+    expect(screen.getByLabelText('SMTP password')).toHaveValue('');
+    fireEvent.change(screen.getByLabelText('SMTP port'), { target: { value: '25' } });
+    fireEvent.click(screen.getByRole('switch', { name: 'Use TLS' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save & Test' }));
-    await waitFor(() => expect(saveTest).toHaveBeenCalledWith(expect.objectContaining({ password: null, security: 'SSL', port: 465 })));
+    await waitFor(() => expect(saveTest).toHaveBeenCalledWith(expect.objectContaining({ password: null, use_tls: false, port: 25 })));
   });
 
   it('is for administrators only', async () => {

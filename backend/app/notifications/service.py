@@ -36,12 +36,24 @@ def mask(secret: Optional[str]) -> Optional[str]:
     return "••••••••" + secret[-2:] if len(secret) > 4 else "••••"
 
 
+def security_for(port: int, use_tls: Optional[bool], security: Optional[str] = None) -> str:
+    """EMAIL_SMTP_USE_TLS -> transport: TLS on port 465 is implicit TLS (SSL), on any other port
+    STARTTLS (587 for Gmail and most providers); off is a plain connection. Older clients may still
+    send ``security`` (NONE, STARTTLS or SSL) instead."""
+    if use_tls is None:
+        return (security or "STARTTLS").upper()
+    if not use_tls:
+        return "NONE"
+    return "SSL" if int(port or 0) == 465 else "STARTTLS"
+
+
 def to_view(row: Optional[EmailSettings]) -> Dict[str, Any]:
     if row is None:
         return {"configured": False}
     password = decrypt_secret(row.password_encrypted)
     return {
-        "configured": True, "host": row.host, "port": row.port, "security": row.security, "username": row.username,
+        "configured": True, "host": row.host, "port": row.port, "security": row.security,
+        "use_tls": row.security != "NONE", "username": row.username,
         "password_set": bool(password), "password_masked": mask(password), "from_email": row.from_email,
         "from_name": row.from_name, "recipients": row.recipients or [], "alert_severities": row.alert_severities or [],
         "enabled": row.enabled, "last_test_at": row.last_test_at, "last_test_ok": row.last_test_ok,
@@ -90,12 +102,14 @@ class EmailSettingsService:
         existing = await db.get(EmailSettings, SETTINGS_ID)
         password = payload.get("password") or (decrypt_secret(existing.password_encrypted) if existing else None)
         username = (payload.get("username") or "").strip() or None
-        cfg = mail.SmtpConfig(host=(payload.get("host") or "").strip(), port=int(payload.get("port") or 0),
-                              security=(payload.get("security") or "STARTTLS").upper(), username=username,
+        port = int(payload.get("port") or 0)
+        cfg = mail.SmtpConfig(host=(payload.get("host") or "").strip(), port=port,
+                              security=security_for(port, payload.get("use_tls"), payload.get("security")), username=username,
                               password=password if username else None,
                               from_email=(payload.get("from_email") or "").strip(),
                               from_name=(payload.get("from_name") or "SENTRIX AI").strip()[:128] or "SENTRIX AI")
-        recipients = mail.clean_recipients(payload.get("recipients") or [])
+        # Alerts go to the From address unless a client still sends a recipient list.
+        recipients = mail.clean_recipients(payload.get("recipients") or []) or mail.clean_recipients([cfg.from_email])
         problems = mail.validate(cfg, recipients)
         if problems:
             return {"success": False, "saved": False, "error_kind": "INVALID", "error": "; ".join(problems),
@@ -134,7 +148,7 @@ class EmailSettingsService:
         row = await db.get(EmailSettings, SETTINGS_ID)
         if row is None:
             raise NotFoundException("Email is not configured yet")
-        recipients = mail.clean_recipients([to]) if to else (row.recipients or [])
+        recipients = mail.clean_recipients([to]) if to else (row.recipients or mail.clean_recipients([row.from_email]))
         if not recipients:
             raise ValidationException("No recipients configured")
         tpl = tpl_mod.test_email(settings.PUBLIC_APP_URL, user.username, rules_summary(rules_of(row)), logo_url=settings.EMAIL_LOGO_URL)

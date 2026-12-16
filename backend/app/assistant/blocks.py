@@ -27,26 +27,39 @@ SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO")
 STATUSES = ("NEW", "TRIAGED", "INVESTIGATING", "CONTAINED", "RESOLVED", "CLOSED", "FALSE_POSITIVE")
 APP_ROUTES = ("/dashboard", "/incidents", "/events", "/reports", "/logs", "/simulator", "/knowledge", "/settings", "/assistant")
 
+MARK = "@@BLOCKS@@"
+
 SPEC = """\
-Answer with JSON: {"blocks": [...], "follow_ups": ["2 to 4 short next questions the analyst may ask"]}.
-Blocks (use the ones that make the answer clearest; lead with the answer):
-- {"type":"text","markdown":"short markdown, at most ~120 words per block"}
-- {"type":"callout","tone":"info|success|warning|danger","title":"...","text":"..."}  warnings, approval reminders
-- {"type":"stats","items":[{"label":"...","value":"...","hint":"optional","tone":"optional info|success|warning|danger"}]}  only values from the SOC context
-- {"type":"steps","title":"...","items":[{"title":"action","detail":"how / why","tag":"optional e.g. Containment"}]}  procedures, playbooks
-- {"type":"table","title":"...","columns":["..."],"rows":[["..."]]}  comparisons and reference data (not SOC statistics)
-- {"type":"chart","title":"...","chart":"bar|line|area|pie","metric":"incidents_over_time|incidents_by_severity|incidents_by_threat|top_sources","range":{"since_hours":168} or {"from":"YYYY-MM-DD","to":"YYYY-MM-DD"}}  the server fills the data
-- {"type":"incidents","title":"...","filter":{"severity":["CRITICAL","HIGH"],"status":["NEW"],"threat":"THREAT_KEY","since_hours":24,"from":"YYYY-MM-DD","to":"YYYY-MM-DD","limit":10}}  live incident table (all filter keys optional)
-- {"type":"threats","title":"...","key":"optional THREAT_KEY"}  learned-attack cards: when learned, detections, when incidents occur and peak hour
+Answer in two parts:
+1. The answer as short markdown, never empty (at least one sentence). It is streamed to the analyst while you write it.
+2. A line containing only @@BLOCKS@@, then one JSON object: {"blocks": [...], "follow_ups": ["2 or 3 things the analyst may ask you next, each at most 8 words, e.g. \"Show evidence for INC-2026-4096\""]}.
+   Use {"blocks": [], "follow_ups": [...]} when the text is enough.
+
+How to answer (the analyst wants the refined, to-the-point answer, not a briefing):
+- First sentence = the answer: the decision, number, incident ID, cause or next action.
+- At most about 60 words of text: 2 or 3 short sentences. Use bullets only for a list the analyst asked for. Write more only when the analyst asks for detail, a full report or a step-by-step procedure.
+- Back the answer with the 1 to 3 facts that justify it (counts, times, source IP, the detection that fired). For log evidence add ONE evidence block; never paste raw logs, long lists or every incident.
+- No preamble, no restating the question, no closing summary, no generic caveats or disclaimers: never write "requires human approval", "simulated", "consult your team", "it depends" or similar. The interface already marks response actions as needing approval.
+- No headings. For a procedure (how to contain, detect, investigate...) write one sentence and put the actions in a steps block: at most 5 steps, each a short imperative title plus one short detail line.
+- Never repeat in the text what a block shows (no evidence lines in the text when you add an evidence block), or one block's content in another.
+- At most 2 blocks besides actions and question, and only when they show what text cannot. Add an incidents block only when the analyst asks for a list of incidents; to justify a decision about one incident, use its evidence block instead.
+
+Blocks for part 2:
+- {"type":"incidents","title":"...","filter":{"severity":["CRITICAL","HIGH"],"status":["NEW"],"threat":"THREAT_KEY","since_hours":24,"from":"YYYY-MM-DD","to":"YYYY-MM-DD","limit":5}}  live incident table (filter keys optional; keep limit at 5 or less unless asked for more)
+- {"type":"evidence","incident":"INC-YYYY-NNNN","limit":3}  the incident's key log lines with the matched patterns highlighted, plus a link to the full report
+- {"type":"chart","title":"...","chart":"bar|line|area|pie","metric":"incidents_over_time|incidents_by_severity|incidents_by_threat|top_sources","range":{"since_hours":168} or {"from":"YYYY-MM-DD","to":"YYYY-MM-DD"}}  only for trend or breakdown questions; the server fills the data
+- {"type":"threats","title":"...","key":"optional THREAT_KEY"}  learned-attack cards (when learned, detections, when incidents occur)
+- {"type":"stats","items":[{"label":"...","value":"...","hint":"optional","tone":"optional info|success|warning|danger"}]}  up to 4 values from the SOC context
+- {"type":"steps","title":"...","items":[{"title":"action","detail":"one short line","tag":"optional e.g. Containment"}]}  procedures, at most 5 steps
+- {"type":"table","title":"...","columns":["..."],"rows":[["..."]]}  only for a comparison the analyst asked for
+- {"type":"callout","tone":"danger|warning","title":"...","text":"..."}  only for a specific, urgent risk in this SOC
 - {"type":"question","id":"short_id","prompt":"clear question","kind":"single|multi|date|date_range|time|datetime|text","options":[{"label":"...","value":"...","description":"optional"}],"allow_other":true}
-- {"type":"actions","items":[{"label":"...","kind":"prompt|link","value":"a follow-up question, or an app path such as /incidents/INC-2026-1234 or /reports"}]}
+- {"type":"actions","items":[{"label":"...","kind":"link","value":"an app path such as /incidents/INC-2026-1234 or /reports"}]}  at most 3
+
 Rules:
-- Facts about this SOC (incident IDs, counts, IPs, times, threats) must come from the SOC context below or from incidents/threats/chart blocks. Never invent them; if something is not in the context, say so.
-- When the request is ambiguous and the answer would change what you show or recommend, ask ONE question block (plus at most one short text block) instead of guessing: a date_range for an unspecified time window that matters, single/multi choice for which incident, threat, host or option, time/date when a moment is needed. Offer concrete options taken from the context.
-- If the analyst answered a previous question, use the answer; do not ask again.
-- Times are UTC. Mention when the latest incidents happened.
-- Response actions are recommendations; anything that changes systems is simulated and needs a human's approval (say so in a callout when you recommend containment).
-- Prefer stats, incidents, threats and charts over long prose for status questions; steps for how-to; keep it scannable.
+- Facts about this SOC (incident IDs, counts, IPs, times, threats) must come from the SOC context or from data blocks. Never invent them; if something is not in the context, say so in one sentence.
+- When the request is ambiguous and the answer would change, ask ONE question block (text: one line) instead of guessing. Offer concrete options taken from the context. If the analyst answered a previous question, use the answer.
+- Times are UTC.
 """
 
 
@@ -93,8 +106,13 @@ def _safe_link(v: str) -> Optional[str]:
 
 
 # ------------------------------------------------------------------------------ sanitize
+_BOILERPLATE = re.compile(r"approv|human[- ]in|authori[sz]|\bsimulated\b|requires? (a )?human|consult (your|the) team", re.I)
+_INCIDENT_ID = re.compile(r"^INC-\d{4}-\d{1,8}$")
+
+
 def sanitize(payload: Any) -> Tuple[List[Dict[str, Any]], List[str]]:
-    """Keep well-formed blocks only (bounded sizes, known enums, in-app links)."""
+    """Keep well-formed blocks only (bounded sizes, known enums, in-app links). Approval and
+    "simulated" disclaimers are dropped: the interface already says response actions need approval."""
     raw = payload.get("blocks") if isinstance(payload, dict) else None
     blocks: List[Dict[str, Any]] = []
     for b in (raw if isinstance(raw, list) else [])[:12]:
@@ -104,6 +122,8 @@ def sanitize(payload: Any) -> Tuple[List[Dict[str, Any]], List[str]]:
         if t == "text" and _s(b.get("markdown"), TEXT_LIMIT):
             blocks.append({"type": "text", "markdown": _s(b["markdown"], TEXT_LIMIT)})
         elif t == "callout" and (b.get("text") or b.get("title")):
+            if _BOILERPLATE.search(f"{b.get('title') or ''} {b.get('text') or ''}"):
+                continue
             blocks.append({"type": "callout", "tone": b.get("tone") if b.get("tone") in TONES else "info",
                            "title": _s(b.get("title"), 120), "text": _s(b.get("text"), 800)})
         elif t == "stats" and isinstance(b.get("items"), list):
@@ -114,12 +134,12 @@ def sanitize(payload: Any) -> Tuple[List[Dict[str, Any]], List[str]]:
                 blocks.append({"type": "stats", "items": items})
         elif t == "steps" and isinstance(b.get("items"), list):
             items = [{"title": _s(i.get("title"), 160), "detail": _s(i.get("detail"), 600), "tag": _s(i.get("tag"), 30)}
-                     for i in b["items"][:12] if isinstance(i, dict) and _s(i.get("title"))]
+                     for i in b["items"][:8] if isinstance(i, dict) and _s(i.get("title"))]
             if items:
                 blocks.append({"type": "steps", "title": _s(b.get("title"), 120), "items": items})
         elif t == "table" and isinstance(b.get("columns"), list) and isinstance(b.get("rows"), list):
             cols = [_s(c, 40) for c in b["columns"][:8]]
-            rows = [[_s(c, 200) for c in r[:len(cols)]] for r in b["rows"][:25] if isinstance(r, list)]
+            rows = [[_s(c, 200) for c in r[:len(cols)]] for r in b["rows"][:10] if isinstance(r, list)]
             if cols and rows:
                 blocks.append({"type": "table", "title": _s(b.get("title"), 120), "columns": cols, "rows": rows})
         elif t == "chart" and b.get("metric") in METRICS:
@@ -136,10 +156,17 @@ def sanitize(payload: Any) -> Tuple[List[Dict[str, Any]], List[str]]:
             if f.get("threat"):
                 clean["threat"] = _s(f["threat"], 64)
             try:
-                clean["limit"] = max(1, min(int(f.get("limit") or 10), 25))
+                clean["limit"] = max(1, min(int(f.get("limit") or 5), 25))
             except (TypeError, ValueError):
-                clean["limit"] = 10
+                clean["limit"] = 5
             blocks.append({"type": "incidents", "title": _s(b.get("title"), 120), "filter": clean})
+        elif t == "evidence":
+            inc = _s(b.get("incident"), 32).upper()
+            try:
+                limit = max(1, min(int(b.get("limit") or 3), 5))
+            except (TypeError, ValueError):
+                limit = 3
+            blocks.append({"type": "evidence", "incident": inc if _INCIDENT_ID.match(inc) else None, "limit": limit})
         elif t == "threats":
             blocks.append({"type": "threats", "title": _s(b.get("title"), 120), "key": _s(b.get("key"), 64) or None})
         elif t == "question" and _s(b.get("prompt")) and b.get("kind") in QUESTION_KINDS:
@@ -154,7 +181,7 @@ def sanitize(payload: Any) -> Tuple[List[Dict[str, Any]], List[str]]:
                            "placeholder": _s(b.get("placeholder"), 80)})
         elif t == "actions" and isinstance(b.get("items"), list):
             items = []
-            for i in b["items"][:6]:
+            for i in b["items"][:4]:
                 if not isinstance(i, dict) or not _s(i.get("label")):
                     continue
                 if i.get("kind") == "link":
@@ -165,15 +192,53 @@ def sanitize(payload: Any) -> Tuple[List[Dict[str, Any]], List[str]]:
                     items.append({"label": _s(i["label"], 60), "kind": "prompt", "value": _s(i.get("value") or i["label"], 300)})
             if items:
                 blocks.append({"type": "actions", "items": items})
-    follow = [_s(f, 160) for f in (payload.get("follow_ups") or [] if isinstance(payload, dict) else []) if _s(f)][:4]
+    follow = [_s(f, 160) for f in (payload.get("follow_ups") or [] if isinstance(payload, dict) else []) if _s(f)][:3]
     return blocks, follow
 
 
+def split_answer(text: str) -> Tuple[str, Optional[Dict[str, Any]]]:
+    """Split a streamed answer into its markdown and the JSON blocks after ``MARK``. Also accepts a
+    plain JSON answer ({"blocks": ...}) or prose followed by a JSON object without the marker."""
+    import json
+
+    text = text or ""
+    prose, _, tail = text.partition(MARK)
+    if not tail:
+        stripped = text.strip()
+        if stripped.startswith("{") or stripped.lower().startswith("```json"):
+            prose, tail = "", stripped
+        else:
+            m = re.search(r"(```(?:json)?\s*)?\{\s*\"(blocks|follow_ups)\"", text)
+            if m:
+                prose, tail = text[:m.start()], text[m.start():]
+    payload: Optional[Dict[str, Any]] = None
+    if tail.strip():
+        raw = tail.strip()
+        raw = re.sub(r"^```(?:json)?\s*|\s*```\s*$", "", raw)
+        start, end = raw.find("{"), raw.rfind("}")
+        if start != -1 and end > start:
+            try:
+                data = json.loads(raw[start:end + 1])
+                payload = data if isinstance(data, dict) else None
+            except ValueError:
+                payload = None
+    prose = re.sub(r"\s*```\s*$", "", prose).strip()
+    return prose, payload
+
+
 # ------------------------------------------------------------------------------ resolve
-async def resolve(db, blocks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+async def resolve(db, blocks: List[Dict[str, Any]], default_incident: Optional[str] = None) -> List[Dict[str, Any]]:
     """Fill data blocks with live rows from the database (in place)."""
     for b in blocks:
         try:
+            if b["type"] == "evidence":
+                inc = b.get("incident") or default_incident
+                found = await ctx.evidence(db, inc, b.get("limit", 3)) if inc else None
+                if found:
+                    b.update(found)
+                else:
+                    b["error"] = "No log evidence recorded for this incident yet" if inc else "No incident to show evidence for"
+                continue
             if b["type"] == "chart":
                 r = b.get("range") or {}
                 start, end = ctx.window(r.get("since_hours"), _date(r.get("from")), _date(r.get("to"), end=True))
@@ -229,6 +294,10 @@ def to_markdown(blocks: List[Dict[str, Any]], follow_ups: Optional[List[str]] = 
             out.append(f"**{b.get('title') or 'Learned attacks'}**\n" + ("\n".join(
                 f"- {i['name']} ({i['mitre'] or 'n/a'}): learned {str(i['learned_at'])[:10]}, {i['incidents']} incidents" for i in items)
                 or "No learned attacks yet."))
+        elif t == "evidence":
+            lines = b.get("lines") or []
+            out.append(f"**Evidence {b.get('incident') or ''}**\n" + ("\n".join(f"- `{l['line'][:160]}`" for l in lines) or "No log lines.")
+                       + (f"\n({b['total']} log lines in the report)" if b.get("total") else ""))
         elif t == "chart":
             out.append(f"[Chart: {b.get('title') or b['metric'].replace('_', ' ')}]")
         elif t == "question":
@@ -243,7 +312,7 @@ def to_markdown(blocks: List[Dict[str, Any]], follow_ups: Optional[List[str]] = 
 
 def with_follow_ups(blocks: List[Dict[str, Any]], follow_ups: List[str]) -> List[Dict[str, Any]]:
     if follow_ups and not any(b["type"] == "question" for b in blocks):
-        blocks.append({"type": "actions", "items": [{"label": f, "kind": "prompt", "value": f} for f in follow_ups[:4]]})
+        blocks.append({"type": "actions", "items": [{"label": f, "kind": "prompt", "value": f} for f in follow_ups[:3]]})
     return blocks
 
 
@@ -251,6 +320,7 @@ def with_follow_ups(blocks: List[Dict[str, Any]], follow_ups: List[str]) -> List
 _INCIDENT_WORDS = re.compile(r"\b(incident|incidents|alert|alerts|detected|detection|attack(?:s|ed)?|latest|recent|last|today|happen|occur|status|overview|summary|going on)\b")
 _THREAT_WORDS = re.compile(r"\b(learn|learned|learnt|new attack|new threat|threats?|know|knowledge|emulat|simulat)\w*")
 _VAGUE_ACTION = re.compile(r"^\s*(block|isolate|contain|investigate|fix|stop|handle|remediate)\b.{0,25}\b(it|this|that|them)\b", re.I)
+_CHART_WORDS = re.compile(r"\b(chart|graph|plot|trend|over time|timeline|breakdown|distribution|by severity|by threat|per (day|hour))\b")
 _RANGE_WORDS = re.compile(r"\b(last|past)\s+(\d+)\s*(hour|hours|h|day|days|d|week|weeks)\b")
 
 
@@ -292,58 +362,67 @@ def compose_offline(question: str, overview: Dict[str, Any], rag_hits: List[Dict
                  "options": [{"label": f"{i['id']} · {i['severity']}", "value": i["id"], "description": i["title"][:120]} for i in recent[:5]]},
             ], "follow_ups": []}
 
+    named = re.search(r"\bINC-\d{4}-\d{1,8}\b", question, re.I)
+    if named and not re.search(r"\bhow (do|to|can|should)\b", q):
+        inc_id = named.group(0).upper()
+        inc = next((i for i in recent if i["id"] == inc_id), None)
+        text = (f"**{inc_id}**: {inc['severity']} {inc.get('threat') or inc['title']}, {inc['events']} events, "
+                f"last seen {str(inc['last_seen'])[:16].replace('T', ' ')} UTC ({inc['status']}). Key evidence:") if inc else \
+            f"Key evidence for **{inc_id}**:"
+        return {"blocks": [{"type": "text", "markdown": text},
+                           {"type": "evidence", "incident": inc_id, "limit": 3},
+                           {"type": "actions", "items": [{"label": f"Open {inc_id}", "kind": "link", "value": f"/incidents/{inc_id}"}]}],
+                "follow_ups": [f"How do I contain {inc_id}?"]}
+
     learned_intent = re.search(r"\b(learn\w*|know|knowledge|new (attack|threat)s?)\b", q)
+    wants_chart = bool(_CHART_WORDS.search(q))
     if _INCIDENT_WORDS.search(q) and not learned_intent and not re.search(r"\bhow (do|to|can|should)\b", q):
-        latest = recent[0] if recent else None
-        blocks: List[Dict[str, Any]] = [{"type": "stats", "items": [
-            {"label": "Open incidents", "value": str(overview["open_incidents"]), "tone": "warning" if overview["open_incidents"] else "success"},
-            {"label": "New in 24 h", "value": str(overview["incidents_last_24h"])},
-            {"label": "Latest", "value": latest["id"] if latest else "none", "hint": (str(latest["last_seen"])[:16].replace("T", " ") + " UTC") if latest else ""},
-        ]}]
-        if latest:
-            blocks.append({"type": "text", "markdown": (
-                f"The latest incident is **{latest['id']}**: {latest['title']} ({latest['severity']}, {latest['status']}), "
-                f"{latest['events']} events, last seen **{str(latest['last_seen'])[:16].replace('T', ' ')} UTC**"
-                f"{' — threat ' + latest['threat'] if latest.get('threat') else ''}.")})
-        else:
-            blocks.append({"type": "callout", "tone": "info", "title": "No incidents yet",
-                           "text": "Nothing has been detected. Simulate a learned threat from the Agent Floor or /logs to see the pipeline work."})
-        blocks.append({"type": "incidents", "title": "Latest incidents", "filter": {**rng, "limit": 8}})
-        blocks.append({"type": "chart", "title": "Incidents over time", "chart": "area", "metric": "incidents_over_time",
-                       "range": rng or {"since_hours": 168}})
-        if latest:
-            blocks.append({"type": "actions", "items": [
-                {"label": f"Open {latest['id']}", "kind": "link", "value": f"/incidents/{latest['id']}"},
-                {"label": "Attack reports", "kind": "link", "value": "/reports"},
-                {"label": "Show another time range", "kind": "prompt", "value": "Show incidents for a different date range"},
-            ]})
         if ("different date range" in q or "date range" in q) and not rng:
-            blocks = [{"type": "question", "id": "range", "prompt": "Which dates should I cover?", "kind": "date_range", "options": []}]
-        return {"blocks": blocks, "follow_ups": ["Which learned attacks were detected most?", "What should I do about the latest incident?"]}
+            return {"blocks": [{"type": "text", "markdown": "Which dates should I cover?"},
+                               {"type": "question", "id": "range", "prompt": "Which dates should I cover?", "kind": "date_range", "options": []}],
+                    "follow_ups": []}
+        latest = recent[0] if recent else None
+        if not latest:
+            return {"blocks": [{"type": "text", "markdown": "No incidents have been detected yet."}],
+                    "follow_ups": ["Which attacks has SENTRIX learned?"]}
+        seen = str(latest["last_seen"])[:16].replace("T", " ")
+        blocks: List[Dict[str, Any]] = [{"type": "text", "markdown": (
+            f"Latest: **{latest['id']}**, {latest['severity']} {latest.get('threat') or latest['title']}, "
+            f"{latest['events']} events, last seen **{seen} UTC** ({latest['status']}). "
+            f"{overview['open_incidents']} incidents are open, {overview['incidents_last_24h']} new in the last 24 h.")}]
+        if wants_chart:
+            blocks.append({"type": "chart", "title": "Incidents over time", "chart": "area", "metric": "incidents_over_time",
+                           "range": rng or {"since_hours": 168}})
+        blocks.append({"type": "incidents", "title": "Latest incidents", "filter": {**rng, "limit": 5}})
+        blocks.append({"type": "actions", "items": [
+            {"label": f"Open {latest['id']}", "kind": "link", "value": f"/incidents/{latest['id']}"},
+            {"label": "Attack reports", "kind": "link", "value": "/reports"}]})
+        return {"blocks": blocks, "follow_ups": [f"Show the evidence for {latest['id']}", "What should I do about the latest incident?"]}
 
     if _THREAT_WORDS.search(q):
+        learned = [t for t in threats if t.get("source") == "LEARNED"]
         blocks = [{"type": "text", "markdown": (
-            f"SENTRIX has learned **{len([t for t in threats if t['source'] == 'LEARNED'])}** attack techniques from your knowledge base. "
-            "Each card shows when it was learned, its live detections, and when its incidents occurred.") if threats else
-            "SENTRIX has not learned any attacks yet. Train a knowledge document to teach it one."},
-            {"type": "threats", "title": "Learned attacks", "key": None},
-            {"type": "chart", "title": "Incidents by threat", "chart": "bar", "metric": "incidents_by_threat", "range": rng or {"since_hours": 720}}]
+            f"SENTRIX has learned **{len(learned)}** attack technique{'s' if len(learned) != 1 else ''}: "
+            + ", ".join(t["name"] for t in learned[:5]) + ("…" if len(learned) > 5 else "") + ".") if learned else
+            "SENTRIX has not learned any attacks yet. Train a knowledge document to teach it one."}]
+        if threats:
+            blocks.append({"type": "threats", "title": "Learned attacks", "key": None})
+        if wants_chart:
+            blocks.append({"type": "chart", "title": "Incidents by threat", "chart": "bar", "metric": "incidents_by_threat",
+                           "range": rng or {"since_hours": 720}})
         return {"blocks": blocks, "follow_ups": ["Show the latest incidents", "When do these attacks usually happen?"]}
 
     if rag_hits:
-        top = rag_hits[:3]
-        sentences = []
-        for h in top:
+        lines = []
+        for h in rag_hits[:2]:
             text = re.sub(r"\s+", " ", h.get("text") or "").strip()
-            sentences.append(f"- **{h.get('title')}**: {text[:320]}{'…' if len(text) > 320 else ''}")
-        return {"blocks": [
-            {"type": "callout", "tone": "info", "title": "Offline answer",
-             "text": "No AI model is active, so this answer quotes the most relevant knowledge-base passages. Activate one in Settings > AI Models for full answers."},
-            {"type": "text", "markdown": "Most relevant guidance from your knowledge base:\n\n" + "\n".join(sentences)},
-        ], "follow_ups": ["Show the latest incidents", "Which attacks has SENTRIX learned?"]}
-    return {"blocks": [{"type": "text", "markdown": "I can show the latest incidents, the attacks SENTRIX has learned and when they occur, or walk you through a response. What do you need?"},
+            cut = text[:240].rsplit(" ", 1)[0] if len(text) > 240 else text
+            lines.append(f"- **{h.get('title')}**: {cut}{'…' if len(text) > 240 else ''}")
+        return {"blocks": [{"type": "text", "markdown": "From your knowledge base:\n\n" + "\n".join(lines)}],
+                "follow_ups": ["Show the latest incidents", "Which attacks has SENTRIX learned?"]}
+    return {"blocks": [{"type": "text", "markdown": "Ask about the latest incidents, the attacks SENTRIX learned, or how to respond to one."},
                        {"type": "actions", "items": [
                            {"label": "Latest incidents", "kind": "prompt", "value": "Show the latest detected incidents"},
-                           {"label": "Learned attacks", "kind": "prompt", "value": "Which attacks has SENTRIX learned and when do they occur?"},
-                           {"label": "Containment playbook", "kind": "prompt", "value": "What are the containment steps for the latest incident?"}]}],
+                           {"label": "Learned attacks", "kind": "prompt", "value": "Which attacks has SENTRIX learned?"},
+                           {"label": "Containment steps", "kind": "prompt", "value": "How do I contain the latest incident?"}]}],
             "follow_ups": []}

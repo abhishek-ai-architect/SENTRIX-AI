@@ -1,6 +1,7 @@
 import {
   AgentRun,
   ChatMessage,
+  ChatStreamEvent,
   ChatSession,
   DashboardMetrics,
   Incident,
@@ -682,6 +683,21 @@ class ApiClient {
       method: 'POST',
       body: JSON.stringify({ content, incident_id: incidentId, ...(answer ?? {}) }),
     });
+  }
+
+  /** Ask the assistant and receive the answer as it is written (NDJSON events). */
+  streamChatMessage(
+    sessionId: string,
+    content: string,
+    onEvent: (event: ChatStreamEvent) => void,
+    options: { incidentId?: string; answer?: { answers: Record<string, unknown>; reply_to: string }; signal?: AbortSignal } = {},
+  ): Promise<void> {
+    return this.streamNdjson<ChatStreamEvent>(
+      `/assistant/sessions/${sessionId}/messages/stream`,
+      { method: 'POST', body: JSON.stringify({ content, incident_id: options.incidentId, ...(options.answer ?? {}) }) },
+      onEvent,
+      options.signal,
+    );
   }
 
   // --- Reports ---

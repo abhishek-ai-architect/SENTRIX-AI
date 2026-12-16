@@ -33,6 +33,16 @@ def test_sanitize_keeps_valid_blocks_and_drops_unsafe_ones():
     assert out[1]["id"] == "which_range_"
     assert out[2]["chart"] is None and out[2]["range"] == {"since_hours": 48.0}
     assert out[3]["filter"] == {"severity": ["HIGH"], "limit": 25}
+    trimmed, _ = blocks.sanitize({"blocks": [
+        {"type": "callout", "tone": "warning", "title": "Approval required", "text": "Actions are simulated."},
+        {"type": "callout", "tone": "danger", "title": "Active exfiltration", "text": "10.0.3.50 is still sending data."},
+        {"type": "evidence", "incident": "inc-2026-4096", "limit": 40},
+        {"type": "evidence", "incident": "DROP TABLE"},
+        {"type": "incidents", "filter": {}},
+    ]})
+    assert [b.get("title") for b in trimmed if b["type"] == "callout"] == ["Active exfiltration"]
+    assert trimmed[1] == {"type": "evidence", "incident": "INC-2026-4096", "limit": 5}
+    assert trimmed[2]["incident"] is None and trimmed[3]["filter"]["limit"] == 5
     assert [i["value"] for i in out[4]["items"]] == ["/incidents/INC-2026-1", "What next?"]
     assert follow == ["Show sources"]
     md = blocks.to_markdown(out)
@@ -54,10 +64,16 @@ OVERVIEW = {
 def test_offline_composer_answers_status_questions_with_live_data_blocks():
     out = blocks.compose_offline("What was the latest detected incident?", OVERVIEW, [])
     kinds = [b["type"] for b in out["blocks"]]
-    assert kinds[:4] == ["stats", "text", "incidents", "chart"]
-    assert "INC-2026-1111" in out["blocks"][1]["markdown"]
+    assert kinds == ["text", "incidents", "actions"]  # concise: the answer, the list, links (no chart unless asked)
+    assert out["blocks"][0]["markdown"].startswith("Latest: **INC-2026-1111**")
+    assert out["blocks"][1]["filter"]["limit"] == 5
     ranged = blocks.compose_offline("show attacks in the last 3 days", OVERVIEW, [])
     assert next(b for b in ranged["blocks"] if b["type"] == "incidents")["filter"]["since_hours"] == 72
+    trend = blocks.compose_offline("chart the incidents over time this week", OVERVIEW, [])
+    assert "chart" in [b["type"] for b in trend["blocks"]]
+    named = blocks.compose_offline("show the evidence for inc-2026-2222", OVERVIEW, [])
+    assert [b["type"] for b in named["blocks"]] == ["text", "evidence", "actions"]
+    assert named["blocks"][1]["incident"] == "INC-2026-2222"
 
 
 def test_offline_composer_asks_which_incident_when_the_request_is_vague():
@@ -69,7 +85,8 @@ def test_offline_composer_asks_which_incident_when_the_request_is_vague():
 
 def test_offline_composer_shows_learned_attacks():
     out = blocks.compose_offline("Which new attacks has SENTRIX learned?", OVERVIEW, [])
-    assert [b["type"] for b in out["blocks"]] == ["text", "threats", "chart"]
+    assert [b["type"] for b in out["blocks"]] == ["text", "threats"]
+    assert "Password Spraying" in out["blocks"][0]["markdown"]
 
 
 # ------------------------------------------------------------------------------ attack reports
@@ -222,3 +239,26 @@ def test_new_endpoints_are_registered():
         assert p in paths
     params = {p["name"] for p in paths["/api/v1/reports"]["get"]["parameters"]}
     assert {"from", "to", "q", "threat", "severity", "page", "page_size"} <= params
+
+
+@pytest.mark.asyncio
+async def test_email_settings_need_only_the_seven_smtp_fields(monkeypatch):
+    from app.models.notification import EmailSettings
+    from app.notifications import service
+
+    sent = []
+
+    async def ok(cfg, to, *a, **k):
+        sent.append((cfg.security, tuple(to)))
+        return {"success": True, "latency_ms": 9, "refused": []}
+    monkeypatch.setattr(mail, "send", ok)
+    user = SimpleNamespace(id=uuid.uuid4(), username="admin")
+    payload = {"host": "smtp.gmail.com", "port": 587, "use_tls": True, "username": "soc@gmail.com",
+               "password": "app-pass", "from_email": "soc@gmail.com", "from_name": "SENTRIX AI"}
+    db = FakeDB()
+    res = await service.EmailSettingsService.save_and_test(db, payload, user)
+    row = next(o for o in db.added if isinstance(o, EmailSettings))
+    assert res["saved"] and sent[-1] == ("STARTTLS", ("soc@gmail.com",))
+    assert row.recipients == ["soc@gmail.com"] and res["settings"]["use_tls"] is True
+    assert service.security_for(465, True) == "SSL" and service.security_for(25, False) == "NONE"
+    assert service.security_for(587, None, "ssl") == "SSL"  # older clients
