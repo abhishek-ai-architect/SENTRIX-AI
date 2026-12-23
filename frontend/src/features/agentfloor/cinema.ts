@@ -406,6 +406,30 @@ export function trainingTracker(kind: BeatKind, reached = -1): TrackerStep[] {
   return TRAINING_STAGES.map((st, n) => ({ key: st.key, label: st.label, state: n === i ? 'current' : n <= top && i >= 0 ? 'done' : 'todo' }));
 }
 
+/** The finale label when a training run is published: what the run taught SENTRIX. */
+export function trainingSummary(beats: Pick<Beat, 'kind' | 'data'>[]): { caption: string; detail: string } {
+  const learned = new Set<string>();
+  let detections = 0;
+  let approved = 0;
+  let rejected = 0;
+  for (const b of beats) {
+    if (b.kind === 'discover_done') for (const k of b.data.newThreats ?? []) learned.add(k);
+    if (b.kind === 'detect_done') detections += (b.data.detections ?? []).reduce((n, x) => n + (x.count || 0), 0);
+    if (b.kind === 'approval') {
+      if (b.data.decision === 'rejected') rejected += 1;
+      else approved += 1;
+    }
+  }
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const parts = [
+    learned.size ? `${plural(learned.size, 'new threat')} learned` : 'no new threat (known techniques only)',
+    `${plural(detections, 'detection')} live`,
+    approved ? `${plural(approved, 'emulation')} approved, ready in Simulate attacks` : 'no emulation to approve',
+  ];
+  if (rejected) parts.push(`${rejected} rejected`);
+  return { caption: 'Training completed successfully', detail: parts.join(' · ') };
+}
+
 /** Ease in and out (cubic), so moves start and land softly. */
 export function ease(t: number): number {
   const x = Math.min(1, Math.max(0, t));

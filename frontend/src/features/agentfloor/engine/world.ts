@@ -11,7 +11,7 @@
  * run's end state with the agents going about their day.
  */
 import * as THREE from 'three';
-import { CINE_STEPS, IDLE, TIMING, cineCaption, cineDetail, cineEvent, cineIndex, cineTick, cineTracker, ease, moveSeconds, shotFor, trainingShot, trainingStage, trainingTracker, type CineEvent, type CineLive, type CineState, type Shot, type TrackerStep } from '../cinema';
+import { CINE_STEPS, IDLE, TIMING, cineCaption, cineDetail, cineEvent, cineIndex, cineTick, cineTracker, ease, moveSeconds, shotFor, trainingShot, trainingStage, trainingSummary, trainingTracker, type CineEvent, type CineLive, type CineState, type Shot, type TrackerStep } from '../cinema';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -248,6 +248,8 @@ export class OfficeWorld {
   /** Training runs: the shot for the beat being acted out, and whether the user took the camera. */
   private trainingShot: { shot: Shot; key: string } | null = null;
   private trainingByUser = false;
+  /** A published run ends with the team celebrating and the camera back on the whole office. */
+  private finale: { until: number; caption: string; detail: string } | null = null;
   /** Orbit limits are eased back after a cinematic shot ends outside them (no jump). */
   private limits = { minAz: -0.32, maxAz: 1.78, maxPolar: 1.38 };
   private hovered: AgentId | null = null;
@@ -384,9 +386,11 @@ export class OfficeWorld {
       return;
     }
     // same run: new steps arrived or the live step completed
-    if (this.mode === 'rest' && story.running && story.beats.length > prevLen) {
+    if (this.mode === 'rest' && story.beats.length > prevLen && prevLen > 0) {
+      // new steps for this run: more training, or an administrator's approval after it (then "published")
       this.mode = 'live';
-      this.cursor = Math.min(this.cursor, story.beats.length - 1);
+      this.restAt = -1;
+      this.cursor = Math.min(prevLen, story.beats.length - 1);
       this.plan = null;
     }
     const cur = story.beats[this.cursor];
@@ -632,7 +636,35 @@ export class OfficeWorld {
     this.emit(true);
   }
 
+  /** The run is published: the team celebrates and the camera returns to the whole office. */
+  private startFinale() {
+    const { caption, detail } = trainingSummary(this.story.beats);
+    // real seconds, whatever the playback speed, so the summary can be read
+    this.finale = { until: performance.now() + 9000, caption, detail };
+    const lines: Partial<Record<AgentId, string>> = { judge: 'Training complete. Published to the simulators.', analyst: 'New threats are on the board.' };
+    AGENT_ORDER.forEach((id, i) => {
+      const a = this.actorsById[id];
+      if (a.ambient) a.clear();
+      a.enqueue([
+        { kind: 'act', activity: 'idle', duration: 0.3 + i * 0.25 },
+        { kind: 'act', activity: 'celebrate', duration: 2.2, mood: 'happy', look: 'camera', say: lines[id] },
+      ]);
+    });
+    if (this.followAttacks && this.cine.step === null) {
+      this.trainingShot = { shot: { kind: 'fixed', pos: [...PRESETS.overview.pos], target: [...PRESETS.overview.target] }, key: 'finale' };
+      this.follow = null;
+      this.camGoal = null;
+    }
+    this.pushChannel('judge', `${caption}: ${detail}.`);
+    this.emit(true);
+  }
+
   private direct() {
+    if (this.finale && performance.now() > this.finale.until) {
+      this.finale = null;
+      this.trainingShot = null;
+      this.emit(true);
+    }
     const beats = this.story.beats;
     if (this.mode !== 'rest') {
       if (!this.plan && this.cursor < beats.length) this.startBeat(this.cursor);
@@ -647,9 +679,11 @@ export class OfficeWorld {
             // story told: settle into the end state
             if (this.restAt < 0) this.restAt = this.time + 2.5;
             if (this.time > this.restAt) {
+              const published = beats[beats.length - 1]?.kind === 'published';
               this.mode = 'rest';
               this.trainingShot = null;
               this.trainingByUser = false;
+              if (published) this.startFinale();
               this.cursor = beats.length;
               this.plan = null;
               this.board = deriveBoard(beats, beats.length);
@@ -805,6 +839,12 @@ export class OfficeWorld {
    * once. Later attacks (and the next training run) are followed again.
    */
   stopCinema() {
+    if (this.finale) {
+      this.finale = null;
+      this.trainingShot = null;
+      this.cineShotKey = '';
+      this.emit(true);
+    }
     const filmingTraining = !!this.trainingShot && this.mode !== 'rest';
     if (this.cine.step === null && !filmingTraining) return;
     if (this.cine.step !== null) {
@@ -951,6 +991,8 @@ export class OfficeWorld {
   /** Free agents follow their standing duties: no random walks around the office. */
   private socLife() {
     this.runDispatch();
+    // the team is celebrating a published training run: daily duties resume after it
+    if (this.finale) return;
     const ctx = this.socContext();
     const involved = this.plan ? planAgents(this.plan) : [];
     if (this.attack && this.time - this.attack.lastRecord > 25) this.stopAttack();
@@ -1375,7 +1417,7 @@ export class OfficeWorld {
       const shot = shotFor(this.cine);
       return shot ? { shot, key: `cine:${this.cine.step}:${shot.kind}` } : null;
     }
-    if (this.trainingShot && this.followAttacks && !this.trainingByUser && this.mode !== 'rest') return this.trainingShot;
+    if (this.trainingShot && this.followAttacks && !this.trainingByUser && (this.mode !== 'rest' || this.finale)) return this.trainingShot;
     return null;
   }
 
@@ -1510,6 +1552,10 @@ export class OfficeWorld {
   }
 
   private cinemaSnapshot(): CinemaSnapshot | null {
+    if (this.finale && this.cine.step === null) {
+      const steps = trainingTracker('published', 99).map((x) => ({ ...x, state: 'done' as const }));
+      return { kind: 'training', step: 'complete', index: steps.length, total: steps.length, caption: this.finale.caption, detail: this.finale.detail, steps };
+    }
     if (this.cine.step !== null) {
       return {
         kind: 'attack',

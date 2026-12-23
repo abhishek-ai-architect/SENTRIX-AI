@@ -520,3 +520,73 @@ async def test_rebuild_with_ai_falls_back_to_the_template_when_the_ai_runs_out_o
                                      "patterns": rows, "attempt": 0, "refined": False, "history": []})
     assert _t.monotonic() - started < 8
     assert final["author"] == "template" and final["report"]["passed"]
+
+
+@pytest.mark.skipif(not DB_URL, reason="TEST_DATABASE_URL not set (needs a disposable, migrated Postgres database)")
+@pytest.mark.asyncio
+async def test_a_training_run_closes_once_its_last_emulation_is_approved():
+    """Production sessions do not autoflush: the last approval must still close the run."""
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from app.emulation import service as svc
+    from app.models.threat import Emulation, Threat, ThreatPipelineRun
+
+    engine = create_async_engine(DB_URL, poolclass=NullPool)
+    factory = async_sessionmaker(bind=engine, expire_on_commit=False, autoflush=False)  # as app.core.database
+    created: list = []
+    try:
+        async with factory() as s:
+            await svc.seed_catalog(s)
+            await s.commit()
+        async with factory() as s:
+            threat = (await s.execute(select(Threat).where(Threat.key == "XSS"))).scalar_one()
+            stamp = svc.now()
+            emus = [Emulation(threat_id=threat.id, surface="WEB", version=900 + i, name=f"XSS test v{i}", code=GOOD,
+                              code_sha256=svc.sha256(GOOD), status="AWAITING_APPROVAL", authored_by="offline-template",
+                              created_at=stamp, updated_at=stamp) for i in range(2)]
+            s.add_all(emus)
+            run = await svc.new_run(s, "TRAINING")
+            await s.flush()
+            run.status = "AWAITING_APPROVAL"
+            run.summary = {"emulation_ids": [e.id for e in emus]}
+            await s.commit()
+            created = [run.id, *[e.id for e in emus]]
+
+        async with factory() as s:
+            await svc.approve(s, await s.get(Emulation, created[1]), "admin")
+            await s.commit()
+        async with factory() as s:
+            assert (await s.get(ThreatPipelineRun, created[0])).status == "AWAITING_APPROVAL"  # one still waits
+        async with factory() as s:
+            await svc.approve(s, await s.get(Emulation, created[2]), "admin")
+            await s.commit()
+        async with factory() as s:
+            run = await s.get(ThreatPipelineRun, created[0])
+            assert run.status == "DONE" and run.steps[-1]["stage"] == "PUBLISHED"
+
+        # a run left stuck by the old behaviour is closed by the startup repair
+        async with factory() as s:
+            run = await s.get(ThreatPipelineRun, created[0])
+            run.status = "AWAITING_APPROVAL"
+            await s.commit()
+        async with factory() as s:
+            assert await svc.settle_stuck_runs(s) >= 1
+            await s.commit()
+        async with factory() as s:
+            assert (await s.get(ThreatPipelineRun, created[0])).status == "DONE"
+    finally:
+        async with factory() as s:
+            for cls, i in [(ThreatPipelineRun, created[0] if created else None), *[(Emulation, e) for e in created[1:]]]:
+                row = await s.get(cls, i) if i else None
+                if row is not None:
+                    await s.delete(row)
+            # approving retired the seed version: make it live again
+            threat = (await s.execute(select(Threat).where(Threat.key == "XSS"))).scalar_one()
+            seed = (await s.execute(select(Emulation).where(Emulation.threat_id == threat.id, Emulation.surface == "WEB",
+                                                            Emulation.authored_by == "seed"))).scalars().first()
+            if seed is not None:
+                seed.status = "APPROVED"
+            await s.commit()
+        await engine.dispose()

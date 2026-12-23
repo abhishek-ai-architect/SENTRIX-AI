@@ -278,6 +278,9 @@ const EmulationWorkbench: React.FC<{ threat: ThreatDetail; surface: EmulationSur
     queryClient.invalidateQueries({ queryKey: ['threats'] });
     queryClient.invalidateQueries({ queryKey: ['pipelineRuns'] });
     queryClient.invalidateQueries({ queryKey: ['emulation', current?.id] });
+    // the floor's and simulators' attack lists only offer approved emulations
+    queryClient.invalidateQueries({ queryKey: ['weblogScenarios'] });
+    queryClient.invalidateQueries({ queryKey: ['simulatorScenarios'] });
   };
   const fail = (title: string) => (e: Error) => addToast({ type: 'error', title, message: e.message });
 

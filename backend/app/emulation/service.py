@@ -193,6 +193,8 @@ async def reject(session: AsyncSession, emu: Emulation, username: str, note: Opt
 
 async def _settle_pipeline_runs(session: AsyncSession, emu: Emulation) -> None:
     """A run waiting for approval is done once none of its emulations is still awaiting."""
+    # the session does not autoflush: write this decision first, or the count below still sees it pending
+    await session.flush()
     runs = (await session.execute(select(ThreatPipelineRun).where(
         ThreatPipelineRun.status == "AWAITING_APPROVAL"))).scalars().all()
     for run in runs:
@@ -208,6 +210,29 @@ async def _settle_pipeline_runs(session: AsyncSession, emu: Emulation) -> None:
             run.status = "DONE"
             run.stage = "PUBLISHED"
             log_step(run, "PUBLISHED", "done", "All emulations reviewed")
+
+
+async def settle_stuck_runs(session: AsyncSession) -> int:
+    """Close runs left waiting for approval although every emulation was already reviewed.
+
+    Approvals made before the flush fix above never closed their run. Returns how many were closed.
+    """
+    closed = 0
+    runs = (await session.execute(select(ThreatPipelineRun).where(
+        ThreatPipelineRun.status == "AWAITING_APPROVAL"))).scalars().all()
+    for run in runs:
+        ids = list(((run.summary or {}).get("emulation_ids")) or [])
+        if not ids:
+            continue
+        pending = (await session.execute(select(func.count(Emulation.id)).where(
+            Emulation.id.in_(ids), Emulation.status == EMULATION_AWAITING_APPROVAL))).scalar_one()
+        if pending:
+            continue
+        run.status = "DONE"
+        run.stage = "PUBLISHED"
+        log_step(run, "PUBLISHED", "done", "All emulations reviewed")
+        closed += 1
+    return closed
 
 
 # ------------------------------------------------------------------------------ lookups

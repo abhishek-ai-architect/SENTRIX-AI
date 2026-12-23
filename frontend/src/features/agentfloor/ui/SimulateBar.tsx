@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { clsx } from 'clsx';
-import { Crosshair, Loader2, Power, Radio, Square, Zap } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Crosshair, Loader2, Power, Radio, Search, Sparkles, Square, X, Zap } from 'lucide-react';
 import { api } from '@/services/api/apiClient';
 import type { WebLogStatus } from '@/types';
-import { useSimulatable } from './useSimulatable';
+import { useSimulatable, type NotReadyThreat, type SimulatableThreat } from './useSimulatable';
 
 /** "in 12 s" until the next live attack. */
 function nextIn(nextAt: string | null | undefined, now: number): string | null {
@@ -91,6 +91,177 @@ const LiveAttacks: React.FC<{ status: WebLogStatus | null; onStatus: (s: WebLogS
   );
 };
 
+
+export const PAGE_SIZE = 12;
+type Filter = 'all' | 'new' | 'WEB' | 'EVENT';
+
+const REASON: Record<NotReadyThreat['reason'], string> = {
+  approval: 'waiting for your approval',
+  'no-detection': 'no log detection learned yet, so no simulation',
+  'not-built': 'no approved simulation yet',
+};
+
+/**
+ * Every threat the red team can run, searchable, filterable and paged (the list grows with each
+ * document trained). Threats learned in the last 48 hours carry a NEW tag and come first.
+ */
+export const ThreatPicker: React.FC<{
+  threats: SimulatableThreat[];
+  notReady: NotReadyThreat[];
+  onLaunch: (key: string, name: string, surface: 'WEB' | 'EVENT') => void;
+  launching: string | null;
+  activeKey: string | null;
+}> = ({ threats, notReady, onLaunch, launching, activeKey }) => {
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<Filter>('all');
+  const [page, setPage] = useState(0);
+  const [allBlocked, setAllBlocked] = useState(false);
+  const newCount = threats.filter((t) => t.isNew).length;
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return threats.filter(
+      (t) =>
+        (filter === 'all' || (filter === 'new' ? t.isNew : t.surface === filter)) &&
+        (!q || t.name.toLowerCase().includes(q) || t.key.toLowerCase().includes(q.replace(/\s+/g, '_'))),
+    );
+  }, [threats, query, filter]);
+  const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
+  const current = Math.min(page, pages - 1);
+  useEffect(() => setPage(0), [query, filter]);
+  const slice = shown.slice(current * PAGE_SIZE, current * PAGE_SIZE + PAGE_SIZE);
+  const filters: { key: Filter; label: string; count: number }[] = [
+    { key: 'all', label: 'All', count: threats.length },
+    { key: 'new', label: 'New', count: newCount },
+    { key: 'WEB', label: 'Web', count: threats.filter((t) => t.surface === 'WEB').length },
+    { key: 'EVENT', label: 'Host & network', count: threats.filter((t) => t.surface === 'EVENT').length },
+  ];
+  const waiting = notReady.filter((t) => t.reason === 'approval');
+  const blocked = notReady.filter((t) => t.reason !== 'approval');
+
+  return (
+    <div>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <label className="relative flex-1 min-w-[220px] max-w-sm">
+          <span className="sr-only">Search threats</span>
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-neutral-500" aria-hidden />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={`Search ${threats.length} threats…`}
+            className="w-full h-8 rounded-lg border border-white/[0.1] bg-white/[0.02] pl-8 pr-7 text-[12.5px] text-white placeholder:text-neutral-500 focus:outline-none focus:border-red-500/50"
+          />
+          {query && (
+            <button type="button" onClick={() => setQuery('')} aria-label="Clear search" className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-neutral-500 hover:text-white">
+              <X className="w-3.5 h-3.5" aria-hidden />
+            </button>
+          )}
+        </label>
+        <div role="group" aria-label="Filter threats" className="flex flex-wrap items-center gap-1">
+          {filters.map((f) => (
+            <button
+              key={f.key}
+              type="button"
+              onClick={() => setFilter(f.key)}
+              aria-pressed={filter === f.key}
+              disabled={f.count === 0 && f.key !== 'all'}
+              className={clsx(
+                'inline-flex items-center gap-1 rounded-lg px-2.5 h-8 text-[12px] font-medium border transition-colors disabled:opacity-40',
+                filter === f.key ? 'border-red-500/50 bg-red-500/10 text-red-300' : 'border-white/[0.08] text-neutral-400 hover:text-white',
+              )}
+            >
+              {f.key === 'new' && <Sparkles className="w-3 h-3" aria-hidden />}
+              {f.label}
+              <span className="tabular-nums text-neutral-500">{f.count}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {slice.length === 0 ? (
+        <p className="text-[12.5px] text-neutral-500 py-2">No threat matches “{query}”.</p>
+      ) : (
+        <ul className="flex flex-wrap gap-2" aria-label="Learned threats">
+          {slice.map((t) => {
+            const busy = launching === t.key;
+            const active = activeKey === t.key;
+            return (
+              <li key={t.key}>
+                <button
+                  type="button"
+                  onClick={() => onLaunch(t.key, t.name, t.surface)}
+                  disabled={busy}
+                  aria-label={`Simulate ${t.name}`}
+                  title={`${t.severity} · ${t.surface === 'EVENT' ? 'host & network events' : 'web access logs'} · ${t.detections} detections${t.isNew ? ' · learned recently' : ''}`}
+                  className={clsx(
+                    'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12.5px] font-medium transition-colors disabled:opacity-60',
+                    active
+                      ? 'border-red-500/60 bg-red-500/10 text-red-300'
+                      : t.isNew
+                        ? 'border-emerald-500/35 bg-emerald-500/[0.04] text-neutral-100 hover:border-red-500/40 hover:bg-red-500/5'
+                        : 'border-white/[0.1] text-neutral-200 hover:border-red-500/40 hover:bg-red-500/5',
+                  )}
+                >
+                  {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <Crosshair className="w-3.5 h-3.5 text-red-400" aria-hidden />}
+                  {t.name}
+                  {t.isNew && (
+                    <span className="ml-0.5 rounded-full bg-emerald-500/15 px-1.5 py-px text-[9.5px] font-bold tracking-wide text-emerald-300" aria-label="newly learned">
+                      NEW
+                    </span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {pages > 1 && (
+        <nav aria-label="Threat pages" className="mt-3 flex items-center gap-2 text-[12px] text-neutral-400">
+          <button type="button" onClick={() => setPage(current - 1)} disabled={current === 0} aria-label="Previous page" className="p-1 rounded-md border border-white/[0.08] disabled:opacity-40 hover:text-white">
+            <ChevronLeft className="w-3.5 h-3.5" aria-hidden />
+          </button>
+          <span className="tabular-nums">
+            {current * PAGE_SIZE + 1}–{Math.min(shown.length, (current + 1) * PAGE_SIZE)} of {shown.length}
+          </span>
+          <button type="button" onClick={() => setPage(current + 1)} disabled={current >= pages - 1} aria-label="Next page" className="p-1 rounded-md border border-white/[0.08] disabled:opacity-40 hover:text-white">
+            <ChevronRight className="w-3.5 h-3.5" aria-hidden />
+          </button>
+        </nav>
+      )}
+
+      {(waiting.length > 0 || blocked.length > 0) && (
+        <div className="mt-3 space-y-1 text-[12px] text-neutral-500" aria-label="Learned threats not ready to simulate">
+          {waiting.length > 0 && (
+            <p>
+              <span className="text-amber-300">{waiting.length} waiting for your approval</span> before the red team can run {waiting.length === 1 ? 'it' : 'them'}:{' '}
+              {waiting.map((t) => t.name).join(', ')} ·{' '}
+              <Link to="/knowledge/detections" className="text-indigo-300 hover:underline">review</Link>
+            </p>
+          )}
+          {blocked.length > 0 && (
+            <p>
+              Learned but not simulatable yet:{' '}
+              {(allBlocked ? blocked : blocked.slice(0, 3)).map((t, i) => (
+                <span key={t.key}>
+                  {i > 0 && ', '}
+                  <span className="text-neutral-300">{t.name}</span>
+                  {t.isNew && <> <span className="text-[9.5px] font-bold text-emerald-300">NEW</span></>} ({REASON[t.reason]})
+                </span>
+              ))}
+              {blocked.length > 3 && (
+                <button type="button" onClick={() => setAllBlocked((v) => !v)} className="ml-1.5 text-indigo-300 hover:underline">
+                  {allBlocked ? 'show less' : `+${blocked.length - 3} more`}
+                </button>
+              )}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
 /**
  * One row under the 3D office: every learned threat as a button. Clicking one makes the red-team
  * character run it (approved, sandboxed emulation: synthetic lab telemetry only).
@@ -102,7 +273,7 @@ export const SimulateBar: React.FC<{
   status: WebLogStatus | null;
   onStatus: (s: WebLogStatus) => void;
 }> = ({ onLaunch, launching, activeKey, status, onStatus }) => {
-  const { threats, loading } = useSimulatable();
+  const { threats, notReady, loading } = useSimulatable();
   const [error, setError] = useState<string | null>(null);
   const traffic = useMutation({
     mutationFn: (running: boolean) => api.controlWebLogs({ running }),
@@ -141,30 +312,7 @@ export const SimulateBar: React.FC<{
           No threat is ready yet. Train a document in <Link to="/knowledge" className="text-indigo-300 hover:underline">Knowledge Base</Link> and approve its simulation.
         </p>
       ) : (
-        <ul className="flex flex-wrap gap-2" aria-label="Learned threats">
-          {threats.map((t) => {
-            const busy = launching === t.key;
-            const active = activeKey === t.key;
-            return (
-              <li key={t.key}>
-                <button
-                  type="button"
-                  onClick={() => onLaunch(t.key, t.name, t.surface)}
-                  disabled={busy}
-                  aria-label={`Simulate ${t.name}`}
-                  title={`${t.severity} · ${t.surface === 'EVENT' ? 'host & network events' : 'web access logs'} · ${t.detections} detections`}
-                  className={clsx(
-                    'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12.5px] font-medium transition-colors disabled:opacity-60',
-                    active ? 'border-red-500/60 bg-red-500/10 text-red-300' : 'border-white/[0.1] text-neutral-200 hover:border-red-500/40 hover:bg-red-500/5',
-                  )}
-                >
-                  {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden /> : <Crosshair className="w-3.5 h-3.5 text-red-400" aria-hidden />}
-                  {t.name}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <ThreatPicker threats={threats} notReady={notReady} onLaunch={onLaunch} launching={launching} activeKey={activeKey} />
       )}
       {error && <p role="alert" className="mt-2 text-[12px] text-red-300">{error}</p>}
     </section>

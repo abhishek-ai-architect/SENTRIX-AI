@@ -51,6 +51,19 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"RAG index initialization note: {e}")
 
+    # close training runs whose emulations were all reviewed but stayed "awaiting approval"
+    try:
+        from app.core.database import AsyncSessionLocal
+        from app.emulation.service import settle_stuck_runs
+
+        async with AsyncSessionLocal() as session:
+            closed = await settle_stuck_runs(session)
+            await session.commit()
+        if closed:
+            logger.info(f"Closed {closed} training run(s) whose emulations were all reviewed")
+    except Exception as e:
+        logger.warning(f"Training run settle note: {e}")
+
     yield
 
     from app.weblogs.hub import hub as weblog_hub
