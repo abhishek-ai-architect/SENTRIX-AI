@@ -260,7 +260,7 @@ export const KnowledgeGraphPage: React.FC = () => {
   };
 
   return (
-    <div ref={shellRef} className={clsx('flex flex-col gap-4', fullscreen ? 'h-screen p-4 bg-[#0B0D12]' : 'h-[calc(100vh-7.5rem)]')}>
+    <div ref={shellRef} className={clsx('flex flex-col gap-4', fullscreen ? 'h-screen p-4 bg-sunken' : 'h-[calc(100vh-7.5rem)]')}>
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
@@ -283,7 +283,7 @@ export const KnowledgeGraphPage: React.FC = () => {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <div role="tablist" aria-label="View" className="flex p-0.5 rounded-lg bg-[#12151E] border border-white/[0.06]">
+          <div role="tablist" aria-label="View" className="flex p-0.5 rounded-lg bg-panel border border-white/[0.06]">
             {(
               [
                 { key: 'graph', label: 'Graph', icon: Orbit },
@@ -297,7 +297,7 @@ export const KnowledgeGraphPage: React.FC = () => {
                 onClick={() => setView(key)}
                 className={clsx(
                   'flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs transition-colors',
-                  view === key ? 'bg-indigo-600 text-white' : 'text-neutral-400 hover:text-white'
+                  view === key ? 'bg-indigo-600 text-on-accent' : 'text-neutral-400 hover:text-white'
                 )}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -309,7 +309,7 @@ export const KnowledgeGraphPage: React.FC = () => {
             type="button"
             onClick={exportPng}
             disabled={view !== 'graph' || !nodes.length}
-            className="p-2 rounded-lg text-neutral-400 hover:text-white bg-[#12151E] border border-white/[0.06] disabled:opacity-40"
+            className="p-2 rounded-lg text-neutral-400 hover:text-white bg-panel border border-white/[0.06] disabled:opacity-40"
             aria-label="Export graph as PNG"
             title="Export PNG"
           >
@@ -318,7 +318,7 @@ export const KnowledgeGraphPage: React.FC = () => {
           <button
             type="button"
             onClick={toggleFullscreen}
-            className="p-2 rounded-lg text-neutral-400 hover:text-white bg-[#12151E] border border-white/[0.06]"
+            className="p-2 rounded-lg text-neutral-400 hover:text-white bg-panel border border-white/[0.06]"
             aria-label={fullscreen ? 'Exit full screen' : 'Full screen'}
             title={fullscreen ? 'Exit full screen' : 'Full screen'}
           >
@@ -340,7 +340,7 @@ export const KnowledgeGraphPage: React.FC = () => {
               }}
               placeholder="Search entities…"
               aria-label="Search entities"
-              className="w-full bg-[#12151E] border border-white/[0.08] rounded-lg pl-9 pr-8 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
+              className="w-full bg-panel border border-white/[0.08] rounded-lg pl-9 pr-8 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
             />
             {search && (
               <button
@@ -362,7 +362,7 @@ export const KnowledgeGraphPage: React.FC = () => {
               id="kg-doc"
               value={documentId}
               onChange={(e) => setParam('doc', e.target.value || null)}
-              className="w-full bg-[#12151E] border border-white/[0.08] rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
+              className="w-full bg-panel border border-white/[0.08] rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
             >
               <option value="">All trained documents</option>
               {data?.documents.map((d) => (
@@ -432,7 +432,7 @@ export const KnowledgeGraphPage: React.FC = () => {
               id="kg-limit"
               value={limit}
               onChange={(e) => setLimit(Number(e.target.value))}
-              className="w-full bg-[#12151E] border border-white/[0.08] rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500"
+              className="w-full bg-panel border border-white/[0.08] rounded-lg px-2 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500"
             >
               {LIMITS.map((l) => (
                 <option key={l} value={l}>
@@ -444,7 +444,7 @@ export const KnowledgeGraphPage: React.FC = () => {
 
           <div>
             <span className="block text-[10px] font-mono uppercase tracking-wider text-neutral-500 mb-1">Layout</span>
-            <div className="flex rounded-lg bg-[#12151E] border border-white/[0.08] p-0.5" role="group" aria-label="Layout">
+            <div className="flex rounded-lg bg-panel border border-white/[0.08] p-0.5" role="group" aria-label="Layout">
               {LAYOUTS.map(({ key, label, hint }) => (
                 <button
                   key={key}
@@ -454,7 +454,7 @@ export const KnowledgeGraphPage: React.FC = () => {
                   title={hint}
                   className={clsx(
                     'flex-1 py-1 rounded-md text-[11px] font-medium transition-colors',
-                    layout === key ? 'bg-indigo-600 text-white' : 'text-neutral-400 hover:text-white'
+                    layout === key ? 'bg-indigo-600 text-on-accent' : 'text-neutral-400 hover:text-white'
                   )}
                 >
                   {label}
@@ -486,7 +486,7 @@ export const KnowledgeGraphPage: React.FC = () => {
                 layout
                 transition={{ type: 'spring', stiffness: 500, damping: 32 }}
                 className={clsx(
-                  'absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white',
+                  'absolute top-[2px] w-[14px] h-[14px] rounded-full bg-on-accent',
                   showRelationLabels ? 'right-[2px]' : 'left-[2px]'
                 )}
               />
@@ -495,7 +495,7 @@ export const KnowledgeGraphPage: React.FC = () => {
         </aside>
 
         {/* Canvas / table */}
-        <section className="relative flex-1 min-w-0 rounded-xl bg-[#0B0D12] border border-white/[0.06] overflow-hidden" aria-label="Knowledge graph">
+        <section className="relative flex-1 min-w-0 rounded-xl bg-sunken border border-white/[0.06] overflow-hidden" aria-label="Knowledge graph">
           {/* Focus chip */}
           <AnimatePresence>
             {focusId && (
@@ -518,7 +518,7 @@ export const KnowledgeGraphPage: React.FC = () => {
                       aria-pressed={depth === d}
                       className={clsx(
                         'px-2 py-0.5 rounded-full text-[10px] font-mono',
-                        depth === d ? 'bg-indigo-600 text-white' : 'text-neutral-300'
+                        depth === d ? 'bg-indigo-600 text-on-accent' : 'text-neutral-300'
                       )}
                     >
                       {d}-hop
@@ -547,7 +547,7 @@ export const KnowledgeGraphPage: React.FC = () => {
                 animate={{ y: 0, opacity: 1 }}
                 exit={{ y: -12, opacity: 0 }}
                 className={clsx(
-                  'absolute left-3 z-10 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-white bg-[#151924]/90 border border-white/[0.12] hover:border-indigo-400/60 hover:bg-indigo-500/15 backdrop-blur',
+                  'absolute left-3 z-10 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium text-white bg-panel/90 border border-white/[0.12] hover:border-indigo-400/60 hover:bg-indigo-500/15 backdrop-blur',
                   focusId ? 'top-14' : 'top-3'
                 )}
                 title="Clear focus, filters and selection (Esc)"
@@ -603,7 +603,7 @@ export const KnowledgeGraphPage: React.FC = () => {
               </GraphErrorBoundary>
               {/* Canvas toolbar */}
               <div className="absolute right-3 top-3 z-10 flex flex-col items-end gap-2">
-                <div className="flex rounded-lg bg-[#151924]/90 border border-white/[0.08] backdrop-blur p-0.5" role="group" aria-label="Dimension">
+                <div className="flex rounded-lg bg-panel/90 border border-white/[0.08] backdrop-blur p-0.5" role="group" aria-label="Dimension">
                   {(
                     [
                       { key: '2d', label: '2D', icon: Square },
@@ -617,14 +617,14 @@ export const KnowledgeGraphPage: React.FC = () => {
                       aria-pressed={dimension === key}
                       className={clsx(
                         'flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors',
-                        dimension === key ? 'bg-indigo-600 text-white' : 'text-neutral-400 hover:text-white'
+                        dimension === key ? 'bg-indigo-600 text-on-accent' : 'text-neutral-400 hover:text-white'
                       )}
                     >
                       <Icon className="w-3 h-3" /> {label}
                     </button>
                   ))}
                 </div>
-                <div className="flex flex-col rounded-lg bg-[#151924]/90 border border-white/[0.08] backdrop-blur overflow-hidden">
+                <div className="flex flex-col rounded-lg bg-panel/90 border border-white/[0.08] backdrop-blur overflow-hidden">
                   {[
                     { label: 'Zoom in', icon: Plus, run: () => canvasRef.current?.zoomBy(1.4) },
                     { label: 'Zoom out', icon: Minus, run: () => canvasRef.current?.zoomBy(1 / 1.4) },
@@ -689,7 +689,7 @@ export const KnowledgeGraphPage: React.FC = () => {
             <div className="h-full overflow-auto">
               <table className="w-full text-xs">
                 <caption className="sr-only">Knowledge graph entities sorted by number of connections</caption>
-                <thead className="sticky top-0 bg-[#12151E] text-[10px] uppercase tracking-wider text-neutral-500 font-mono">
+                <thead className="sticky top-0 bg-panel text-[10px] uppercase tracking-wider text-neutral-500 font-mono">
                   <tr>
                     <th scope="col" className="text-left px-4 py-2">Entity</th>
                     <th scope="col" className="text-left px-4 py-2">Type</th>
@@ -726,7 +726,7 @@ export const KnowledgeGraphPage: React.FC = () => {
           )}
 
           {data && nodes.length > 0 && (
-            <div className="absolute right-3 bottom-[62px] text-[10px] font-mono text-neutral-400 bg-[#151924]/80 border border-white/[0.06] rounded-md px-2 py-1 backdrop-blur">
+            <div className="absolute right-3 bottom-[62px] text-[10px] font-mono text-neutral-400 bg-panel/80 border border-white/[0.06] rounded-md px-2 py-1 backdrop-blur">
               {nodes.length} of {data.total_nodes} nodes · {edges.length} edges
               {data.truncated && <span className="text-neutral-500"> · top {limit} by connections</span>}
             </div>
@@ -742,7 +742,7 @@ export const KnowledgeGraphPage: React.FC = () => {
               animate={{ width: 320, opacity: 1 }}
               exit={{ width: 0, opacity: 0 }}
               transition={{ type: 'spring', stiffness: 300, damping: 32 }}
-              className="shrink-0 rounded-xl bg-[#12151E] border border-white/[0.06] overflow-hidden"
+              className="shrink-0 rounded-xl bg-panel border border-white/[0.06] overflow-hidden"
             >
               <div className="w-80 h-full">
                 <AnimatePresence mode="wait">
@@ -774,7 +774,7 @@ export const KnowledgeGraphPage: React.FC = () => {
               animate={{ width: 368, opacity: 1 }}
               exit={{ width: 0, opacity: 0 }}
               transition={{ type: 'spring', stiffness: 300, damping: 32 }}
-              className="shrink-0 rounded-xl bg-[#12151E] border border-white/[0.06] overflow-hidden"
+              className="shrink-0 rounded-xl bg-panel border border-white/[0.06] overflow-hidden"
             >
               <div className="w-[368px] h-full">
                 <GraphTracePanel

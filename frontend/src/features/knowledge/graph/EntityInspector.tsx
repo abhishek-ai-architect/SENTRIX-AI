@@ -90,7 +90,7 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({ entityId, onCl
             type="button"
             onClick={() => onFocus(data.id)}
             disabled={focusedId === data.id}
-            className="w-full flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-50 transition-colors"
+            className="w-full flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-on-accent disabled:opacity-50 transition-colors"
           >
             <Crosshair className="w-3.5 h-3.5" />
             {focusedId === data.id ? 'Showing this neighbourhood' : 'Focus on its neighbourhood'}
@@ -137,7 +137,7 @@ export const EntityInspector: React.FC<EntityInspectorProps> = ({ entityId, onCl
             </h4>
             <ul className="space-y-2">
               {data.chunks.map((c) => (
-                <li key={c.chunk_id} className="p-2.5 rounded-lg bg-[#090B10] border border-white/[0.06]">
+                <li key={c.chunk_id} className="p-2.5 rounded-lg bg-sunken border border-white/[0.06]">
                   <Link to={`/knowledge/${c.document_id}`} className="text-[11px] font-medium text-indigo-300 hover:underline">
                     {c.title}
                     {c.heading ? <span className="text-neutral-500 font-normal"> — {c.heading}</span> : null}

@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
 import time
 from collections import Counter, deque
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Deque, Dict, List, Optional, Set, Tuple
 
 from app.emulation.registry import ApprovedEmulation, EmulationRegistry, RecordPool
@@ -28,6 +29,12 @@ STATS_WINDOW_SECONDS = 60
 ESCALATION_COOLDOWN_SECONDS = 10.0
 MAX_RATE = 60.0
 HIT_FLUSH_SECONDS = 5.0
+# live attack mode: first attack after CAMPAIGN_FIRST_DELAY s, then one every MIN..MAX s
+CAMPAIGN_FIRST_DELAY = 1.5
+CAMPAIGN_MIN_GAP = 10.0
+CAMPAIGN_MAX_GAP = 25.0
+CAMPAIGN_MIN_BURST = 15
+CAMPAIGN_MAX_BURST = 40
 SEVERITY_RANK = {"INFO": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
 
 Escalator = Callable[[Dict[str, Any], List[Detection]], Awaitable[Optional[str]]]
@@ -61,7 +68,18 @@ class WebLogHub:
         self.totals: Counter = Counter()
         self.escalated_events = 0
         self._last_escalation: Dict[Tuple[str, str], float] = {}
+        self._held_back: Dict[Tuple[str, str], int] = {}
         self._task: Optional[asyncio.Task] = None
+        # live attack mode: a random learned attack every few seconds, like production
+        self.campaign_running = False
+        self.campaign_gap: Tuple[float, float] = (CAMPAIGN_MIN_GAP, CAMPAIGN_MAX_GAP)
+        self.campaign_started_at: Optional[datetime] = None
+        self.campaign_launched = 0
+        self.campaign_last: Optional[Dict[str, Any]] = None
+        self.campaign_next_at: Optional[datetime] = None
+        self._campaign_task: Optional[asyncio.Task] = None
+        self._campaign_started_traffic = False
+        self._campaign_rng = random.Random()
         # (monotonic second, record) for the stats window
         self._window: Deque[Tuple[float, Dict[str, Any]]] = deque()
 
@@ -77,7 +95,86 @@ class WebLogHub:
             "total_records": sum(self.totals.values()),
             "escalated_events": self.escalated_events,
             "subscribers": len(self.subscribers),
+            "campaign": self.campaign_status(),
         }
+
+    # ------------------------------------------------------------------ live attack mode
+    def learned_attacks(self) -> List[ApprovedEmulation]:
+        """Attacks the live mode can launch: approved web emulations SENTRIX has detections for."""
+        return [e for k, e in self.emulations().items() if not e.operational and self.is_learned(k)]
+
+    def campaign_status(self) -> Dict[str, Any]:
+        return {
+            "running": self.campaign_running,
+            "started_at": self.campaign_started_at.isoformat() if self.campaign_started_at else None,
+            "launched": self.campaign_launched,
+            "last": self.campaign_last,
+            "next_at": self.campaign_next_at.isoformat() if self.campaign_running and self.campaign_next_at else None,
+            "min_gap_seconds": self.campaign_gap[0],
+            "max_gap_seconds": self.campaign_gap[1],
+            "attacks": len(self.learned_attacks()),
+        }
+
+    async def start_campaign(self, min_gap: Optional[float] = None, max_gap: Optional[float] = None) -> Dict[str, Any]:
+        """Run like production: background traffic plus a random learned attack (random size, its own
+        attacker addresses) every `min_gap`..`max_gap` seconds, the first one right away."""
+        await self.refresh(force=True)
+        if not self.learned_attacks():
+            raise ValueError("No learned attack to simulate yet: train a knowledge document about an attack and approve its emulation")
+        lo = max(3.0, float(min_gap if min_gap is not None else self.campaign_gap[0]))
+        hi = max(lo, float(max_gap if max_gap is not None else self.campaign_gap[1]))
+        self.campaign_gap = (lo, hi)
+        if not self.campaign_running:
+            self.campaign_running = True
+            self.campaign_started_at = datetime.now(timezone.utc)
+            self.campaign_launched = 0
+            self.campaign_last = None
+            if not self.running:
+                self._campaign_started_traffic = True
+                self.configure(running=True)
+            self._campaign_task = asyncio.create_task(self._campaign_loop(), name="weblog-campaign")
+        return self.campaign_status()
+
+    async def stop_campaign(self) -> Dict[str, Any]:
+        self.campaign_running = False
+        self.campaign_next_at = None
+        task, self._campaign_task = self._campaign_task, None
+        if task and not task.done():
+            task.cancel()
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):
+                pass
+        if self._campaign_started_traffic:
+            self._campaign_started_traffic = False
+            self.configure(running=False)
+        return self.campaign_status()
+
+    async def _campaign_loop(self) -> None:
+        delay = CAMPAIGN_FIRST_DELAY
+        self.campaign_next_at = datetime.now(timezone.utc) + timedelta(seconds=delay)
+        while self.campaign_running:
+            await asyncio.sleep(delay)
+            if not self.campaign_running:
+                break
+            launched = None
+            try:
+                await self.refresh()
+                attacks = self.learned_attacks()
+                if attacks:
+                    emu = self._campaign_rng.choice(attacks)
+                    count = self._campaign_rng.randint(CAMPAIGN_MIN_BURST, CAMPAIGN_MAX_BURST)
+                    records = await self.burst(emu.key, count)
+                    self.campaign_launched += 1
+                    ips = sorted({r.get("client_ip") for r in records if r.get("client_ip")})
+                    launched = self.campaign_last = {"key": emu.key, "name": emu.name, "records": len(records),
+                                                     "source_ips": ips[:5], "at": datetime.now(timezone.utc).isoformat()}
+            except Exception as exc:  # one failed attack must not end the mode
+                logger.warning("Live attack mode: launch failed: %s", exc)
+            delay = self._campaign_rng.uniform(*self.campaign_gap)
+            self.campaign_next_at = datetime.now(timezone.utc) + timedelta(seconds=delay)
+            if launched:
+                self._publish({"type": "campaign", "attack": launched, "campaign": self.campaign_status()})
 
     def configure(self, running: Optional[bool] = None, rate_per_second: Optional[float] = None,
                   scenarios: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
@@ -134,6 +231,7 @@ class WebLogHub:
             self._task = asyncio.create_task(self._loop(), name="weblog-generator")
 
     async def shutdown(self) -> None:
+        await self.stop_campaign()
         self.running = False
         if self._task:
             self._task.cancel()
@@ -213,17 +311,27 @@ class WebLogHub:
         so correlation sees the attack without one database write per log line."""
         if not self.escalator:
             return
+        # Group the flagged records by (event type, client): the event stands for all of them, plus
+        # records held back by the cooldown, so a single 20-record burst reaches the incident
+        # threshold instead of counting as one detection (the first simulated attack used to open no
+        # incident, and therefore send no alert email, until a second burst added more events).
+        groups: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
         for r in records:
             dets = r.get("detections")
             if not dets:
                 continue
             top = max(dets, key=lambda d: (SEVERITY_RANK.get(d["severity"], 0), d["confidence"]))
-            key = (top["event_type"], r["client_ip"])
+            groups.setdefault((top["event_type"], r["client_ip"]), []).append(r)
+        for key, rs in groups.items():
             if now - self._last_escalation.get(key, -1e9) < ESCALATION_COOLDOWN_SECONDS:
+                self._held_back[key] = self._held_back.get(key, 0) + len(rs)
                 continue
             self._last_escalation[key] = now
+            r = rs[0]
+            weight = len(rs) + self._held_back.pop(key, 0)
             try:
-                event_id = await self.escalator(r, [Detection(**d) for d in dets])
+                event_id = await self.escalator({**r, "aggregated_records": weight},
+                                                [Detection(**d) for d in r["detections"]])
             except Exception as exc:
                 logger.warning("Web log escalation failed: %s", exc)
                 continue
@@ -381,6 +489,8 @@ async def escalate_to_security_event(record: Dict[str, Any], detections: List[De
             "log_id": record["id"],
             "detail": f"{top.name} matched '{top.matched}'",
             "learned_detections": [d.to_dict() for d in detections],
+            # flagged log lines this one event stands for (correlation counts them all)
+            "aggregated_records": max(1, int(record.get("aggregated_records") or 1)),
         },
         is_simulated=True,
     )

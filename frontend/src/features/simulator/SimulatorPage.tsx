@@ -111,7 +111,7 @@ export const SimulatorPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Studio Header Card */}
-      <div className="p-6 rounded-2xl bg-gradient-to-r from-[#151926] to-[#12151E] border border-white/[0.08] flex flex-wrap items-center justify-between gap-4">
+      <div className="p-6 rounded-2xl bg-gradient-to-r from-panel to-panel border border-white/[0.08] flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <Flame className="w-5 h-5 text-indigo-400" />
@@ -125,7 +125,7 @@ export const SimulatorPage: React.FC = () => {
 
         {/* Controls */}
         <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 bg-[#0E1118] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-neutral-300">
+          <div className="flex items-center gap-2 bg-panel-2 border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-neutral-300">
             <span>Burst Size:</span>
             <select
               value={burstCount}
@@ -139,7 +139,7 @@ export const SimulatorPage: React.FC = () => {
             </select>
           </div>
 
-          <div className="flex items-center gap-2 bg-[#0E1118] border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-neutral-300">
+          <div className="flex items-center gap-2 bg-panel-2 border border-white/[0.08] rounded-lg px-3 py-1.5 text-xs text-neutral-300">
             <span>Feeder:</span>
             <select
               aria-label="Auto feeder scenario"

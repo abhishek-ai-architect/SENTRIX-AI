@@ -35,7 +35,6 @@ export const InvestigationPage: React.FC = () => {
   const { addToast } = useNotificationStore();
 
   const [isRunning, setIsRunning] = useState(false);
-  const [modelChoice, setModelChoice] = useState('meta-llama/llama-3.1-70b-instruct');
 
   const {
     data: incident,
@@ -51,7 +50,7 @@ export const InvestigationPage: React.FC = () => {
   const handleRunInvestigation = async () => {
     setIsRunning(true);
     try {
-      await api.triggerInvestigation(incidentId!, modelChoice);
+      await api.triggerInvestigation(incidentId!);
       addToast({
         type: 'success',
         title: 'LangGraph Pipeline Executed',
@@ -136,16 +135,6 @@ export const InvestigationPage: React.FC = () => {
 
         {/* Trigger Controls */}
         <div className="flex items-center gap-3">
-          <select
-            value={modelChoice}
-            onChange={(e) => setModelChoice(e.target.value)}
-            className="bg-[#181D29] border border-white/[0.08] text-xs text-neutral-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-indigo-500 font-mono"
-          >
-            <option value="meta-llama/llama-3.1-70b-instruct">Llama 3.1 70B (Default)</option>
-            <option value="anthropic/claude-3.5-sonnet">Claude 3.5 Sonnet</option>
-            <option value="gpt-4o">GPT-4o</option>
-            <option value="mock-heuristic">Local Grounded Heuristic Engine</option>
-          </select>
 
           <PremiumButton
             variant="primary"
@@ -160,7 +149,7 @@ export const InvestigationPage: React.FC = () => {
       </div>
 
       {/* Visual Multi-Agent Stage Pipeline */}
-      <div className="p-5 rounded-2xl bg-[#12151E] border border-white/[0.08] shadow-lg">
+      <div className="p-5 rounded-2xl bg-panel border border-white/[0.08] shadow-lg">
         <div className="text-xs font-semibold text-neutral-400 uppercase tracking-wider mb-4 flex items-center gap-2">
           <Workflow className="w-4 h-4 text-indigo-400" />
           <span>Active LangGraph StateGraph Architecture</span>

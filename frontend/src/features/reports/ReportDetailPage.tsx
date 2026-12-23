@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { ArrowLeft, Copy, Download, FileText, Printer, RefreshCw, ShieldAlert, Sparkles } from 'lucide-react';
+import { ArrowLeft, Copy, Download, FileSpreadsheet, FileText, Loader2, RefreshCw, ShieldAlert, Sparkles } from 'lucide-react';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { Markdown } from '@/components/ui/Markdown';
 import { SeverityBadge } from '@/components/ui/SeverityBadge';
@@ -33,7 +33,7 @@ export const HighlightedLine: React.FC<{ log: Pick<AttackReportLog, 'line' | 'hi
 };
 
 const Card: React.FC<{ title: string; children: React.ReactNode; right?: React.ReactNode; className?: string }> = ({ title, children, right, className }) => (
-  <section className={clsx('rounded-xl border border-white/[0.07] bg-[#12151E] p-4', className)} aria-label={title}>
+  <section className={clsx('rounded-xl border border-white/[0.07] bg-panel p-4', className)} aria-label={title}>
     <div className="flex items-center mb-3">
       <h3 className="text-[12.5px] font-semibold text-white">{title}</h3>
       <div className="ml-auto">{right}</div>
@@ -65,7 +65,7 @@ const AttackReport: React.FC<{ d: AttackReportData }> = ({ d }) => {
           ['Events', `${d.counts.events}`],
           ['Sources → targets', `${d.counts.sources} → ${d.counts.targets}`],
         ].map(([k, v]) => (
-          <div key={k} className="rounded-xl border border-white/[0.07] bg-[#12151E] px-3 py-2">
+          <div key={k} className="rounded-xl border border-white/[0.07] bg-panel px-3 py-2">
             <div className="text-[10px] uppercase tracking-wide text-neutral-500">{k}</div>
             <div className="text-[14px] font-semibold text-white mt-0.5">{v}</div>
           </div>
@@ -78,10 +78,10 @@ const AttackReport: React.FC<{ d: AttackReportData }> = ({ d }) => {
             <div role="img" aria-label="Events over time">
               <ResponsiveContainer width="100%" height={170}>
                 <AreaChart data={d.timeline} margin={{ top: 4, right: 6, bottom: 0, left: -20 }}>
-                  <CartesianGrid stroke="rgba(255,255,255,0.05)" vertical={false} />
-                  <XAxis dataKey="t" tickFormatter={(t) => new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'UTC' })} tick={{ fill: '#8b8d98', fontSize: 10 }} axisLine={false} tickLine={false} minTickGap={24} />
-                  <YAxis allowDecimals={false} tick={{ fill: '#8b8d98', fontSize: 10 }} axisLine={false} tickLine={false} />
-                  <Tooltip contentStyle={{ background: '#161A24', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, fontSize: 11 }} labelFormatter={(t) => utc(String(t))} />
+                  <CartesianGrid stroke="var(--sx-grid)" vertical={false} />
+                  <XAxis dataKey="t" tickFormatter={(t) => new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'UTC' })} tick={{ fill: 'var(--sx-axis)', fontSize: 10 }} axisLine={false} tickLine={false} minTickGap={24} />
+                  <YAxis allowDecimals={false} tick={{ fill: 'var(--sx-axis)', fontSize: 10 }} axisLine={false} tickLine={false} />
+                  <Tooltip contentStyle={{ background: 'var(--sx-tooltip)', border: '1px solid var(--sx-tooltip-border)', borderRadius: 8, fontSize: 11, color: 'var(--sx-ink)' }} labelFormatter={(t) => utc(String(t))} />
                   <Area type="linear" dataKey="count" name="Events" stroke="#e5484d" strokeWidth={2} fill="#e5484d" fillOpacity={0.18} />
                 </AreaChart>
               </ResponsiveContainer>
@@ -158,7 +158,7 @@ const AttackReport: React.FC<{ d: AttackReportData }> = ({ d }) => {
       >
         <div className="overflow-x-auto max-h-[460px] overflow-y-auto">
           <table className="w-full text-[11.5px]" aria-label="Log lines">
-            <thead className="sticky top-0 bg-[#12151E]"><tr className="text-left text-[10px] uppercase text-neutral-500"><th className="py-1 pr-2">Time (UTC)</th><th className="py-1 pr-2">Source</th><th className="py-1 pr-2">Status</th><th className="py-1 pr-2">Log line</th><th className="py-1">Matched detection</th></tr></thead>
+            <thead className="sticky top-0 bg-panel"><tr className="text-left text-[10px] uppercase text-neutral-500"><th className="py-1 pr-2">Time (UTC)</th><th className="py-1 pr-2">Source</th><th className="py-1 pr-2">Status</th><th className="py-1 pr-2">Log line</th><th className="py-1">Matched detection</th></tr></thead>
             <tbody>
               {logs.map((l) => (
                 <tr key={l.id} className={clsx('border-t border-white/[0.04] align-top', l.matched.length && 'bg-red-500/[0.03]')}>
@@ -210,6 +210,19 @@ export const ReportDetailPage: React.FC = () => {
     onError: (e: Error) => addToast({ type: 'error', title: 'Could not refresh', message: e.message }),
   });
 
+  const [exporting, setExporting] = useState<'pdf' | 'xlsx' | null>(null);
+  const exportAs = async (format: 'pdf' | 'xlsx') => {
+    if (!report) return;
+    setExporting(format);
+    try {
+      await api.downloadReport(report.id, format);
+    } catch (e) {
+      addToast({ type: 'error', title: 'Export failed', message: (e as Error).message });
+    } finally {
+      setExporting(null);
+    }
+  };
+
   const download = () => {
     if (!report) return;
     const blob = new Blob([report.markdown_content], { type: 'text/markdown' });
@@ -249,11 +262,12 @@ export const ReportDetailPage: React.FC = () => {
           )}
           <button type="button" onClick={() => { navigator.clipboard.writeText(report.markdown_content); addToast({ type: 'success', title: 'Copied', message: 'Report copied as markdown.' }); }} className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] px-2.5 py-1.5 text-[11.5px] text-neutral-300 hover:text-white"><Copy className="w-3.5 h-3.5" /> Copy</button>
           <button type="button" onClick={download} className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] px-2.5 py-1.5 text-[11.5px] text-neutral-300 hover:text-white"><Download className="w-3.5 h-3.5" /> Markdown</button>
-          <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 px-2.5 py-1.5 text-[11.5px] font-semibold text-white"><Printer className="w-3.5 h-3.5" /> Print / PDF</button>
+          <button type="button" onClick={() => exportAs('xlsx')} disabled={!!exporting} className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] px-2.5 py-1.5 text-[11.5px] text-neutral-300 hover:text-white disabled:opacity-60">{exporting === 'xlsx' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileSpreadsheet className="w-3.5 h-3.5" />} Excel</button>
+          <button type="button" onClick={() => exportAs('pdf')} disabled={!!exporting} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 px-2.5 py-1.5 text-[11.5px] font-semibold text-on-accent disabled:opacity-60">{exporting === 'pdf' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />} PDF</button>
         </div>
       </div>
       {d ? <AttackReport d={d} /> : (
-        <section className="rounded-xl border border-white/[0.07] bg-[#12151E] p-6">
+        <section className="rounded-xl border border-white/[0.07] bg-panel p-6">
           <div className="flex items-center gap-2 mb-3 text-[11px] text-neutral-500"><FileText className="w-3.5 h-3.5" /> Report document</div>
           <Markdown text={report.markdown_content} />
         </section>

@@ -1,7 +1,8 @@
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import random
 from typing import Optional, Tuple
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.detection.rules import DETECTION_RULES, RULES_BY_ID, WEB_PROTOCOLS, DetectionRule
@@ -9,10 +10,44 @@ from app.models.event import SecurityEvent
 from app.models.incident import Incident, IncidentEvent
 
 
+def event_weight(event: SecurityEvent) -> int:
+    """How many detections one event stands for: a web-log event aggregates every flagged log
+    line of its burst (``aggregated_records``), any other event counts once."""
+    try:
+        return max(1, int(((getattr(event, "payload_json", None) or {}).get("aggregated_records")) or 1))
+    except (TypeError, ValueError):
+        return 1
+
+
 class DetectionEngine:
     @staticmethod
     def _find_matching_rule(event: SecurityEvent) -> Optional[DetectionRule]:
         """Match event to detection rule using event_type, protocol, and signatures."""
+        # A threat SENTRIX learned fired on this event: name the incident after that threat, not after
+        # a generic built-in rule for the event type (an RCE burst is a WEB_EXPLOIT, like SQL injection).
+        payload = getattr(event, "payload_json", None) or {}
+        if any(isinstance(d, dict) and d.get("threat_key") for d in payload.get("learned_detections") or []):
+            learned = DetectionEngine._learned_rule(event)
+            if learned is not None:
+                builtin = DetectionEngine._builtin_rule(event)
+                if builtin is not None and builtin.mitre_technique_id and builtin.mitre_technique_id == learned.mitre_technique_id:
+                    # same technique as a built-in rule: keep its (lower) threshold
+                    learned = replace(learned, threshold_count=min(learned.threshold_count, builtin.threshold_count))
+                return learned
+        builtin = DetectionEngine._builtin_rule(event)
+        if builtin is not None:
+            return builtin
+        learned = DetectionEngine._learned_rule(event)
+        if learned is not None:
+            return learned
+        # Fallback if event specifies critical/high
+        if event.severity.upper() in ["CRITICAL", "HIGH"]:
+            return DETECTION_RULES[0]
+        return None
+
+    @staticmethod
+    def _builtin_rule(event: SecurityEvent) -> Optional[DetectionRule]:
+        """The built-in rule for the event type and protocol, if any."""
         e_type = event.event_type.upper()
         # Web-application telemetry (e.g. from access logs) has its own rules, so web credential
         # stuffing and scanning are not reported as SSH brute force or network port scans.
@@ -40,13 +75,6 @@ class DetectionEngine:
             elif rule.attack_category == "EXFILTRATION" or rule.mitre_technique_id == "T1048":
                 if e_type in ["DATA_EXFILTRATION", "EXFIL_BURST"]:
                     return rule
-
-        learned = DetectionEngine._learned_rule(event)
-        if learned is not None:
-            return learned
-        # Fallback if event specifies critical/high
-        if event.severity.upper() in ["CRITICAL", "HIGH"]:
-            return DETECTION_RULES[0]
         return None
 
     @staticmethod
@@ -90,16 +118,18 @@ class DetectionEngine:
         stmt = select(Incident).where(
             Incident.source_ip == event.source_ip,
             Incident.attack_category == rule.attack_category,
+            # same technique too: two different attacks from one address are two incidents
+            Incident.mitre_technique == (rule.mitre_technique_id or ""),
             Incident.status.in_(["NEW", "TRIAGED", "INVESTIGATING", "CONTAINED"]),
             Incident.created_at >= recent_threshold
         ).order_by(Incident.created_at.desc())
 
         result = await db.execute(stmt)
-        existing_incident = result.scalar_one_or_none()
+        existing_incident = result.scalars().first()
 
         if existing_incident:
             # Correlate event into existing incident
-            existing_incident.event_count += 1
+            existing_incident.event_count += event_weight(event)
             existing_incident.updated_at = now
             # Escalate severity if incoming event is higher
             severity_ranks = {"INFO": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
@@ -114,13 +144,15 @@ class DetectionEngine:
 
         # Query recent event frequency to check rule threshold
         window_start = now - timedelta(seconds=rule.time_window_seconds)
-        count_stmt = select(func.count(SecurityEvent.id)).where(
+        recent = (await db.execute(select(SecurityEvent).where(
             SecurityEvent.source_ip == event.source_ip,
             SecurityEvent.event_type == event.event_type,
             SecurityEvent.timestamp >= window_start
-        )
-        count_result = await db.execute(count_stmt)
-        matched_count = count_result.scalar_one() or 1
+        ).limit(500))).scalars().all()
+        matched_count = sum(event_weight(e) for e in recent)
+        if not any(e.id == event.id for e in recent):
+            matched_count += event_weight(event)
+        matched_count = matched_count or 1
 
         if matched_count >= rule.threshold_count:
             # Generate new Incident ID: INC-2026-XXXX

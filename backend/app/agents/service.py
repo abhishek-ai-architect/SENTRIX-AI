@@ -37,25 +37,18 @@ async def _learned_context(incident, events) -> dict:
 
 class AgentService:
     @staticmethod
-    async def run_incident_investigation(
-        db: AsyncSession,
-        incident_id: str,
-        model_override: Optional[str] = None
-    ) -> Tuple[AgentRun, Incident]:
-        """Execute full LangGraph multi-agent investigation workflow against an incident."""
+    async def prepare_investigation(db: AsyncSession, incident_id: str):
+        """Load the incident and its events, mark it INVESTIGATING, open an AgentRun and build the
+        initial LangGraph state. The model is always the one configured in Settings > AI Models."""
         incident = await IncidentService.get_incident(db, incident_id)
         events = await IncidentService.get_incident_events(db, incident_id)
 
-        # Update incident status to INVESTIGATING
         incident.status = "INVESTIGATING"
         incident.updated_at = datetime.now(timezone.utc)
         await db.commit()
 
-        # Create AgentRun record
         run_id = f"run_{uuid.uuid4().hex[:12]}"
-        model = model_override or await LLMClient.active_model_label()
-        start_time = time.time()
-
+        model = await LLMClient.active_model_label()
         initial_state: InvestigationState = {
             "incident_id": incident.id,
             "incident_title": incident.title,
@@ -79,7 +72,6 @@ class AgentService:
             "current_step": "STARTED",
             "model_used": model
         }
-
         agent_run = AgentRun(
             id=run_id,
             incident_id=incident.id,
@@ -91,99 +83,90 @@ class AgentService:
         )
         db.add(agent_run)
         await db.commit()
-
-        # Broadcast start
         await RealtimePublisher.publish(
             channel="agents",
             message_type="AGENT_EXECUTION_STARTED",
-            data={
-                "run_id": run_id,
-                "incident_id": incident.id,
-                "agent_type": agent_run.agent_type,
-                "status": "RUNNING"
-            }
+            data={"run_id": run_id, "incident_id": incident.id, "agent_type": agent_run.agent_type, "status": "RUNNING"}
+        )
+        return incident, events, agent_run, initial_state
+
+    @staticmethod
+    async def persist_investigation(db: AsyncSession, agent_run: AgentRun, incident: Incident, final_state: Dict[str, Any],
+                                    start_time: float, extra_output: Optional[Dict[str, Any]] = None) -> None:
+        """Store the agents' findings on the run and the incident, and broadcast them."""
+        duration_ms = int((time.time() - start_time) * 1000)
+        agent_run.status = "COMPLETED"
+        agent_run.execution_time_ms = duration_ms
+        agent_run.completed_at = datetime.now(timezone.utc)
+        agent_run.output_state = {
+            "triage": final_state.get("triage_result"),
+            "hypotheses_count": len((final_state.get("investigation_result") or {}).get("hypotheses", [])),
+            "citations_count": len(final_state.get("rag_context", [])),
+            "response_steps": len((final_state.get("response_plan") or {}).get("containment_steps", [])),
+            **(extra_output or {}),
+        }
+        agent_run.tool_calls = [
+            {"tool": "query_vector_store", "citations": [c.get("title") for c in final_state.get("rag_context", [])]},
+            {"tool": "evaluate_mitre_mapping", "technique": (final_state.get("triage_result") or {}).get("mitre_technique_id")}
+        ]
+        triage_res = final_state.get("triage_result")
+        if triage_res:
+            incident.triage_summary = triage_res.get("triage_summary", incident.triage_summary)
+            if triage_res.get("mitre_technique_id"):
+                incident.mitre_technique = triage_res.get("mitre_technique_id")
+        inv_res = final_state.get("investigation_result")
+        if inv_res:
+            incident.hypotheses_json = inv_res.get("hypotheses")
+            incident.investigation_notes = inv_res.get("investigation_notes")
+        resp_plan = final_state.get("response_plan")
+        if resp_plan:
+            incident.response_recommendations = resp_plan
+        incident.updated_at = datetime.now(timezone.utc)
+        await db.commit()
+        await db.refresh(agent_run)
+        await db.refresh(incident)
+        await RealtimePublisher.publish(
+            channel="agents",
+            message_type="AGENT_EXECUTION_COMPLETED",
+            data={"run_id": agent_run.id, "incident_id": incident.id, "status": "COMPLETED", "duration_ms": duration_ms}
+        )
+        await RealtimePublisher.publish(
+            channel="incidents",
+            message_type="INCIDENT_UPDATED",
+            data={"id": incident.id, "title": incident.title, "severity": incident.severity, "status": incident.status,
+                  "event_count": incident.event_count, "updated_at": incident.updated_at.isoformat()}
         )
 
+    @staticmethod
+    async def fail_investigation(db: AsyncSession, agent_run: AgentRun, incident_id: str, start_time: float, error: Exception) -> None:
+        agent_run.status = "FAILED"
+        agent_run.error_message = str(error)
+        agent_run.execution_time_ms = int((time.time() - start_time) * 1000)
+        agent_run.completed_at = datetime.now(timezone.utc)
+        await db.commit()
+        await RealtimePublisher.publish(
+            channel="agents",
+            message_type="AGENT_EXECUTION_FAILED",
+            data={"run_id": agent_run.id, "incident_id": incident_id, "error": str(error)}
+        )
+
+    @staticmethod
+    async def run_incident_investigation(
+        db: AsyncSession,
+        incident_id: str,
+        model_override: Optional[str] = None
+    ) -> Tuple[AgentRun, Incident]:
+        """Execute full LangGraph multi-agent investigation workflow against an incident.
+        ``model_override`` is accepted for API compatibility and ignored: agents always use the model
+        configured in Settings > AI Models, and the run is labelled with it."""
+        start_time = time.time()
+        incident, _events, agent_run, initial_state = await AgentService.prepare_investigation(db, incident_id)
         try:
             final_state = await run_investigation_workflow(initial_state)
-
-            duration_ms = int((time.time() - start_time) * 1000)
-            agent_run.status = "COMPLETED"
-            agent_run.execution_time_ms = duration_ms
-            agent_run.completed_at = datetime.now(timezone.utc)
-            agent_run.output_state = {
-                "triage": final_state.get("triage_result"),
-                "hypotheses_count": len(final_state.get("investigation_result", {}).get("hypotheses", [])),
-                "citations_count": len(final_state.get("rag_context", [])),
-                "response_steps": len(final_state.get("response_plan", {}).get("containment_steps", []))
-            }
-            agent_run.tool_calls = [
-                {"tool": "query_vector_store", "citations": [c.get("title") for c in final_state.get("rag_context", [])]},
-                {"tool": "evaluate_mitre_mapping", "technique": final_state.get("triage_result", {}).get("mitre_technique_id")}
-            ]
-
-            # Update Incident with findings
-            triage_res = final_state.get("triage_result")
-            if triage_res:
-                incident.triage_summary = triage_res.get("triage_summary", incident.triage_summary)
-                if triage_res.get("mitre_technique_id"):
-                    incident.mitre_technique = triage_res.get("mitre_technique_id")
-
-            inv_res = final_state.get("investigation_result")
-            if inv_res:
-                incident.hypotheses_json = inv_res.get("hypotheses")
-                incident.investigation_notes = inv_res.get("investigation_notes")
-
-            resp_plan = final_state.get("response_plan")
-            if resp_plan:
-                incident.response_recommendations = resp_plan
-
-            incident.updated_at = datetime.now(timezone.utc)
-            await db.commit()
-            await db.refresh(agent_run)
-            await db.refresh(incident)
-
-            # Broadcast completion
-            await RealtimePublisher.publish(
-                channel="agents",
-                message_type="AGENT_EXECUTION_COMPLETED",
-                data={
-                    "run_id": run_id,
-                    "incident_id": incident.id,
-                    "status": "COMPLETED",
-                    "duration_ms": duration_ms
-                }
-            )
-
-            # Broadcast updated incident
-            await RealtimePublisher.publish(
-                channel="incidents",
-                message_type="INCIDENT_UPDATED",
-                data={
-                    "id": incident.id,
-                    "title": incident.title,
-                    "severity": incident.severity,
-                    "status": incident.status,
-                    "event_count": incident.event_count,
-                    "updated_at": incident.updated_at.isoformat()
-                }
-            )
-
+            await AgentService.persist_investigation(db, agent_run, incident, final_state, start_time)
             return agent_run, incident
-
         except Exception as e:
-            duration_ms = int((time.time() - start_time) * 1000)
-            agent_run.status = "FAILED"
-            agent_run.error_message = str(e)
-            agent_run.execution_time_ms = duration_ms
-            agent_run.completed_at = datetime.now(timezone.utc)
-            await db.commit()
-
-            await RealtimePublisher.publish(
-                channel="agents",
-                message_type="AGENT_EXECUTION_FAILED",
-                data={"run_id": run_id, "incident_id": incident.id, "error": str(e)}
-            )
+            await AgentService.fail_investigation(db, agent_run, incident.id, start_time, e)
             raise
 
     @staticmethod

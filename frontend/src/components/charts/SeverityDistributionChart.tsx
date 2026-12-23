@@ -1,5 +1,6 @@
 import React from 'react';
 import ReactECharts from 'echarts-for-react';
+import { useChartTheme } from '@/lib/chartTheme';
 
 interface SeverityDistributionChartProps {
   distribution?: Record<string, number>;
@@ -20,19 +21,20 @@ export const SeverityDistributionChart: React.FC<SeverityDistributionChartProps>
     { value: info, name: 'Info', itemStyle: { color: '#6B7280' } },
   ];
 
+  const c = useChartTheme();
   const option = {
     backgroundColor: 'transparent',
     tooltip: {
       trigger: 'item',
-      backgroundColor: '#151924',
-      borderColor: 'rgba(255,255,255,0.1)',
-      textStyle: { color: '#E5E7EB', fontSize: 12 },
+      backgroundColor: c.tooltipBg,
+      borderColor: c.tooltipBorder,
+      textStyle: { color: c.text, fontSize: 12 },
     },
     legend: {
       orient: 'vertical',
       right: 10,
       top: 'center',
-      textStyle: { color: '#9CA3AF', fontSize: 11 },
+      textStyle: { color: c.axis, fontSize: 11 },
       icon: 'circle',
       itemWidth: 8,
       itemHeight: 8,
@@ -54,6 +56,6 @@ export const SeverityDistributionChart: React.FC<SeverityDistributionChartProps>
     ],
   };
 
-  return <ReactECharts option={option} style={{ height: '220px', width: '100%' }} />;
+  return <ReactECharts key={c.mode} option={option} style={{ height: '220px', width: '100%' }} />;
 };
 

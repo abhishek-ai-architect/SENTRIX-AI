@@ -65,7 +65,8 @@ class Verification:
 
 async def verify(code: str, surface: str, threat: Dict[str, Any], matcher: PatternMatcher,
                  judge: Optional[Judge] = None, count: int = VERIFY_COUNT, seed: int = VERIFY_SEED,
-                 emulation_id: Optional[str] = None) -> Verification:
+                 emulation_id: Optional[str] = None,
+                 judge_skip: str = "no AI model available to judge") -> Verification:
     v = Verification()
     kind = threat.get("kind", "ATTACK")
 
@@ -129,7 +130,7 @@ async def verify(code: str, surface: str, threat: Dict[str, Any], matcher: Patte
                                    f"attackers caught, false alarms {s['false_alarm_rate']:.0%}")
 
     if judge is None:
-        v.add("faithfulness", "skip", "no AI model available to judge")
+        v.add("faithfulness", "skip", judge_skip)
     else:
         try:
             verdict_j = await judge(threat, surface, normalized)  # every record: later stages count

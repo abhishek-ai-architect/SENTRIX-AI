@@ -109,7 +109,7 @@ export function slab(w: number, h: number, depth: number, r: number, bevel = 0.0
   return g;
 }
 
-export function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, opts: { cast?: boolean; receive?: boolean } = {}): THREE.Mesh {
+export function mesh(geo: THREE.BufferGeometry, mat: THREE.Material | THREE.Material[], opts: { cast?: boolean; receive?: boolean } = {}): THREE.Mesh {
   const m = new THREE.Mesh(geo, mat);
   m.castShadow = opts.cast ?? true;
   m.receiveShadow = opts.receive ?? true;

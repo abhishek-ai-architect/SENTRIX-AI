@@ -298,10 +298,14 @@ describe('navigation', () => {
   });
 });
 
+/** Each stepper step as "Label: state", without the step number shown in a not-started circle. */
+const stepWords = (progress: HTMLElement) =>
+  within(progress).getAllByRole('listitem').map((li) => (li.textContent ?? '').replace(/^\d+/, ''));
+
 describe('Agent Floor page', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('lists the agents, the timeline and the narration, and degrades without WebGL', async () => {
+  it('shows where training is, what is happening now and every step, and degrades without WebGL', async () => {
     vi.spyOn(api, 'getPipelineRuns').mockResolvedValue([trainingRun()]);
     vi.spyOn(api, 'getThreats').mockResolvedValue([]);
     render(
@@ -311,18 +315,19 @@ describe('Agent Floor page', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    const agents = await screen.findByRole('list', { name: 'Agents' });
-    for (const name of ['Threat Analyst', 'Detection Engineer', 'Emulation Engineer', 'The Judge']) {
-      expect(within(agents).getByText(name)).toBeInTheDocument();
-    }
+    const progress = await screen.findByRole('region', { name: 'Training progress' });
+    expect(await within(progress).findByText('Training · LDAP injection research')).toBeInTheDocument();
+    expect(stepWords(progress)).toEqual([
+      'Read: done', 'Learn: done', 'Detect: done', 'Simulate: done', 'Approve: waiting for you', 'Ready: not started',
+    ]);
+    // the approval wait is the administrator's time: the run took 71 s of work
+    expect(within(progress).getByText('Took 1 min 11 s')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Now' })).toHaveTextContent('Nothing learned yet');
+    fireEvent.click(screen.getByText('Every training step'));
     const timeline = await screen.findByRole('list', { name: 'Pipeline timeline' });
     await waitFor(() => expect(within(timeline).getAllByRole('button')).toHaveLength(16));
     expect(within(timeline).getByText('Learned LDAP Injection')).toBeInTheDocument();
     expect(await screen.findByText(/3D needs WebGL/)).toBeInTheDocument();
-    // the run ended at the approval gate: the narration links to the review
-    const narration = screen.getByRole('region', { name: 'What is happening' });
-    expect(within(narration).getByText('Waiting for your approval')).toBeInTheDocument();
-    expect(within(narration).getByRole('button', { name: /Review & approve here/ })).toBeInTheDocument();
   });
 
   it('reviews and approves an emulation on the floor, then offers to simulate it', async () => {
@@ -331,7 +336,7 @@ describe('Agent Floor page', () => {
     vi.spyOn(api, 'getThreats').mockResolvedValue([{ id: 't1', key: 'LDAP_INJECTION', name: 'LDAP Injection', detectable_patterns: 5, source: 'LEARNED', pending_approval: 1, emulations: {} } as unknown as ThreatSummary]);
     vi.spyOn(api, 'streamWebLogs').mockImplementation(() => new Promise(() => {}));
     vi.spyOn(api, 'getWebLogScenarios').mockResolvedValue([]);
-    const summary = { id: 'e3', threat_id: 't1', surface: 'WEB', version: 3, status: 'AWAITING_APPROVAL', authored_by: 'ai', description: 'LDAP filter injection probes', attempts: 2 };
+    const summary = { id: 'e3', threat_id: 't1', surface: 'WEB', version: 3, status: 'AWAITING_APPROVAL', authored_by: 'template', description: 'LDAP filter injection probes', attempts: 1 };
     vi.spyOn(api, 'getThreat').mockResolvedValue({ id: 't1', key: 'LDAP_INJECTION', name: 'LDAP Injection', mitre_technique: 'T1190', emulations: [summary] } as never);
     vi.spyOn(api, 'getEmulation').mockResolvedValue({
       ...summary, code: 'def generate(ctx):\n    yield ctx.web(path="/login")',
@@ -347,7 +352,9 @@ describe('Agent Floor page', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    fireEvent.click(await screen.findByRole('button', { name: /Review & approve here/ }));
+    const now = await screen.findByRole('region', { name: 'Now' });
+    await waitFor(() => expect(now).toHaveTextContent('Approve the LDAP Injection simulation'));
+    fireEvent.click(within(now).getByRole('button', { name: 'Review & approve' }));
     expect(await screen.findByLabelText('Emulation code')).toHaveTextContent('def generate(ctx)');
     expect(screen.getByText('recall 100%')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Approve & publish/ }));
@@ -372,19 +379,17 @@ describe('Agent Floor next steps', () => {
     const run = trainingRun({ status: 'DONE' });
     run.steps = [...run.steps, step(95, 'APPROVAL', 'done', 'LDAP Injection v3 approved by admin', null, { decision: 'approved', by: 'admin', version: 3 })];
     vi.spyOn(api, 'getPipelineRuns').mockResolvedValue([run]);
-    vi.spyOn(api, 'getThreats').mockResolvedValue([
-      {
-        id: 't1', key: 'LDAP_INJECTION', name: 'LDAP Injection', kind: 'ATTACK', source: 'LEARNED', category: 'INITIAL_ACCESS', mitre_technique: 'T1190',
-        severity: 'HIGH', event_type: 'WEB', description: '', surfaces: ['WEB'], learned_by: 'ai', patterns: 5, detectable_patterns: 2, evidence_count: 1,
-        emulations: { WEB: { approved: 3, pending: 0, latest_status: 'APPROVED' } }, pending_approval: 0, created_at: at(0), updated_at: at(0),
-      } as ThreatSummary,
-    ]);
+    vi.spyOn(api, 'getThreats').mockResolvedValue([]);
     vi.spyOn(api, 'streamWebLogs').mockImplementation(() => new Promise(() => {}));
-    vi.spyOn(api, 'getWebLogScenarios').mockResolvedValue([]);
+    vi.spyOn(api, 'getWebLogScenarios').mockResolvedValue([
+      { key: 'LDAP_INJECTION', name: 'LDAP Injection', description: '', category: 'INITIAL_ACCESS', mitre: 'T1190', severity: 'HIGH', max_rate: 5, learned: true, detectable_patterns: 2 },
+    ]);
     const burst = vi.spyOn(api, 'burstWebLogs').mockResolvedValue({ scenario: 'LDAP_INJECTION', records: 20, escalated: 1 });
     renderAt('/knowledge/agents');
-    const next = await screen.findByRole('region', { name: 'Next step' });
-    fireEvent.click(within(next).getByRole('button', { name: 'Simulate here' }));
+    const progress = await screen.findByRole('region', { name: 'Training progress' });
+    await waitFor(() => expect(stepWords(progress).slice(4)).toEqual(['Approve: done', 'Ready: done']));
+    const bar = screen.getByRole('region', { name: 'Simulate a learned threat' });
+    fireEvent.click(await within(bar).findByRole('button', { name: 'Simulate LDAP Injection' }));
     await waitFor(() => expect(burst).toHaveBeenCalledWith('LDAP_INJECTION', 20));
   });
 

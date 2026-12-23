@@ -100,7 +100,10 @@ class Settings(BaseSettings):
     # Run emulation code in a local subprocess when no sandbox service is configured.
     # Tests and local development only: production must use the isolated sandbox container.
     SANDBOX_ALLOW_LOCAL: bool = False
-    EMULATION_MAX_ATTEMPTS: int = 3
+    # AI-written emulations (Rebuild with AI / rewrite): attempts and a hard time budget, after
+    # which the build falls back to the template. Training itself is template-first (no AI code).
+    EMULATION_MAX_ATTEMPTS: int = 2
+    EMULATION_AI_BUDGET_SECONDS: int = 90
     RAG_EXTRACTION_CONCURRENCY: int = 4
     RAG_EXTRACTION_MAX_CHUNKS_LLM: int = 200
 

@@ -402,20 +402,8 @@ export function buildOffice(): OfficeHandle {
   group.add(beacon, beaconLight);
 
   // ------------------------------------------------------------------ meeting table, intake, coffee, bookshelf, plants
-  const mt = new THREE.Group();
+  const mt = buildMeetingTable(updaters);
   mt.position.copy(v3(FIXTURES.meetingTable.center));
-  const mtop = mesh(lathe([[0, 0.5], [0.68, 0.5], [0.72, 0.52], [0.72, 0.555], [0.68, 0.57], [0, 0.57]], 48), vinyl('#f2ede4', { roughness: 0.35 }));
-  const mped = mesh(lathe([[0, 0], [0.32, 0], [0.33, 0.03], [0.08, 0.06], [0.06, 0.5], [0, 0.5]], 32), metal('#9aa3b5', 0.35));
-  mt.add(mtop, mped);
-  const laptop = new THREE.Group();
-  const lbase = mesh(roundedBox(0.3, 0.015, 0.21, 0.006), metal('#c9ccd3', 0.3));
-  const lscr = mesh(roundedBox(0.3, 0.2, 0.012, 0.006), metal('#c9ccd3', 0.3));
-  lscr.position.set(0, 0.1, -0.1);
-  lscr.rotation.x = -0.25;
-  laptop.add(lbase, lscr);
-  laptop.position.set(0.15, 0.58, 0.1);
-  laptop.rotation.y = -0.6;
-  mt.add(laptop);
   group.add(mt);
 
   const intake = new THREE.Group();
@@ -985,4 +973,275 @@ function addDeskProps(agent: AgentId, desk: THREE.Group) {
       desk.add(b);
     }
   }
+}
+
+
+// ------------------------------------------------------------------ modern conference table
+/** Where people stand around the table (layout.ts meetingN/E/S/W), as local directions from its centre. */
+const MEETING_SIDES: [number, number][] = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+const TABLE_R = 0.72;
+const TABLE_TOP = 0.57;
+
+/** Walnut veneer: long straight grain with a few darker streaks, planar on the round top. */
+function walnutTexture(): THREE.CanvasTexture {
+  return canvasTexture(512, 512, (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, w, 0);
+    g.addColorStop(0, '#6b4a33');
+    g.addColorStop(0.5, '#7a5439');
+    g.addColorStop(1, '#684631');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 140; i++) {
+      const x = (i * 37.3) % w;
+      const wob = 3 + (i % 5);
+      ctx.strokeStyle = i % 7 === 0 ? 'rgba(40,24,14,0.35)' : i % 3 === 0 ? 'rgba(150,110,78,0.18)' : 'rgba(52,32,20,0.16)';
+      ctx.lineWidth = i % 7 === 0 ? 2.2 : 1;
+      ctx.beginPath();
+      for (let y = 0; y <= h; y += 16) ctx.lineTo(x + Math.sin(y * 0.012 + i) * wob, y);
+      ctx.stroke();
+    }
+  });
+}
+
+/** Lined notepad page with a few handwritten-looking strokes. */
+function notepadTexture(seed: number): THREE.CanvasTexture {
+  return canvasTexture(128, 176, (ctx, w, h) => {
+    ctx.fillStyle = '#fbfaf5';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#2f3542';
+    ctx.fillRect(0, 0, w, 12); // binding
+    ctx.strokeStyle = 'rgba(90,130,200,0.35)';
+    ctx.lineWidth = 1;
+    for (let y = 30; y < h; y += 12) {
+      ctx.beginPath();
+      ctx.moveTo(6, y);
+      ctx.lineTo(w - 6, y);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(220,80,80,0.45)';
+    ctx.beginPath();
+    ctx.moveTo(20, 14);
+    ctx.lineTo(20, h);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(30,40,90,0.7)';
+    ctx.lineWidth = 1.4;
+    const lines = 4 + (seed % 3);
+    for (let l = 0; l < lines; l++) {
+      const y = 28 + l * 12;
+      const len = 40 + ((seed * 17 + l * 29) % 60);
+      ctx.beginPath();
+      for (let x = 24; x < 24 + len; x += 3) ctx.lineTo(x, y - 3 + Math.sin(x * 0.9 + l + seed) * 2);
+      ctx.stroke();
+    }
+  });
+}
+
+function buildPen(color: string): THREE.Group {
+  const pen = new THREE.Group();
+  const barrel = mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.1, 12), plastic(color, 0.3), { cast: false });
+  const grip = mesh(new THREE.CylinderGeometry(0.006, 0.0058, 0.025, 12), plastic('#1b1d24', 0.6), { cast: false });
+  grip.position.y = -0.055;
+  const tip = mesh(new THREE.ConeGeometry(0.0055, 0.014, 12), metal('#d6d9df', 0.2), { cast: false });
+  tip.position.y = -0.074;
+  tip.rotation.x = Math.PI;
+  const cap = mesh(new THREE.CylinderGeometry(0.0062, 0.0062, 0.012, 12), metal('#d6d9df', 0.2), { cast: false });
+  cap.position.y = 0.055;
+  const clip = mesh(roundedBox(0.003, 0.04, 0.002, 0.001), metal('#d6d9df', 0.2), { cast: false });
+  clip.position.set(0, 0.035, 0.007);
+  pen.add(barrel, grip, tip, cap, clip);
+  pen.rotation.z = Math.PI / 2; // lying flat
+  return pen;
+}
+
+function buildMug(color: string): THREE.Group {
+  const mug = new THREE.Group();
+  const body = mesh(lathe([[0, 0], [0.028, 0], [0.03, 0.004], [0.031, 0.07], [0.027, 0.07], [0.026, 0.008], [0, 0.008]], 24), vinyl(color, { roughness: 0.35 }));
+  const coffee = mesh(new THREE.CircleGeometry(0.026, 20), matte('#3b2416'), { cast: false });
+  coffee.rotation.x = -Math.PI / 2;
+  coffee.position.y = 0.058;
+  const handle = mesh(new THREE.TorusGeometry(0.018, 0.005, 8, 16, Math.PI), vinyl(color, { roughness: 0.35 }));
+  handle.rotation.z = -Math.PI / 2;
+  handle.position.set(0.031, 0.036, 0);
+  mug.add(body, coffee, handle);
+  return mug;
+}
+
+/** Conference chair: slate fabric, tall mesh back, armrests, five-star base on castors. */
+function buildMeetingChair(): THREE.Group {
+  const g = new THREE.Group();
+  const fabricMat = new THREE.MeshStandardMaterial({ map: fabric('#596173'), roughness: 0.9 });
+  const frame = plastic('#23262f', 0.45);
+  const chrome = metal('#c2c7d0', 0.25);
+  const seat = mesh(pebble(0.22, 0.08, { power: 3.4 }), fabricMat);
+  seat.scale.set(1, 1, 0.92);
+  seat.position.y = 0.25;
+  const back = mesh(slab(0.38, 0.4, 0.04, 0.14, 0.015), fabricMat);
+  back.position.set(0, 0.55, -0.2);
+  back.rotation.x = -0.1;
+  const backFrame = mesh(slab(0.4, 0.42, 0.02, 0.15, 0.01), frame);
+  backFrame.position.set(0, 0.55, -0.222);
+  backFrame.rotation.x = -0.1;
+  const spine = mesh(roundedBox(0.05, 0.26, 0.03, 0.012), frame);
+  spine.position.set(0, 0.36, -0.2);
+  g.add(seat, back, backFrame, spine);
+  for (const side of [-1, 1]) {
+    const post = mesh(roundedBox(0.025, 0.12, 0.025, 0.008), chrome);
+    post.position.set(side * 0.2, 0.32, -0.02);
+    const pad = mesh(roundedBox(0.045, 0.02, 0.2, 0.009), frame);
+    pad.position.set(side * 0.2, 0.385, -0.03);
+    g.add(post, pad);
+  }
+  const gas = mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.17, 12), chrome);
+  gas.position.y = 0.13;
+  g.add(gas);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    const leg = mesh(roundedBox(0.028, 0.022, 0.22, 0.01), chrome);
+    leg.position.set(Math.sin(a) * 0.1, 0.04, Math.cos(a) * 0.1);
+    leg.rotation.y = a;
+    const wheel = mesh(new THREE.SphereGeometry(0.02, 10, 8), plastic('#15171c', 0.5));
+    wheel.position.set(Math.sin(a) * 0.2, 0.02, Math.cos(a) * 0.2);
+    g.add(leg, wheel);
+  }
+  return g;
+}
+
+/**
+ * A modern round conference table: walnut top with a pale edge band and a dark inlay ring, a charcoal
+ * column on a four-arm star base, four conference chairs tucked in on the diagonals (the four sides stay
+ * free: that is where the agents stand for stand-ups), and a working table: notepads and pens at each
+ * place, a laptop showing the SOC dashboard, a speakerphone whose ring breathes, water and coffee.
+ */
+function buildMeetingTable(updaters: ((dt: number, time: number) => void)[]): THREE.Group {
+  const mt = new THREE.Group();
+  const walnut = new THREE.MeshPhysicalMaterial({ map: walnutTexture(), roughness: 0.38, clearcoat: 0.6, clearcoatRoughness: 0.25 });
+  const edge = vinyl('#e9dfcf', { roughness: 0.4 });
+  const under = matte('#2a2d35');
+  const top = mesh(new THREE.CylinderGeometry(TABLE_R, TABLE_R - 0.025, 0.035, 72), [edge, walnut, under]);
+  top.position.y = TABLE_TOP - 0.0175;
+  const apron = mesh(new THREE.CylinderGeometry(TABLE_R - 0.12, TABLE_R - 0.12, 0.04, 48), under);
+  apron.position.y = TABLE_TOP - 0.055;
+  const inlay = mesh(new THREE.RingGeometry(0.2, 0.225, 64), matte('#2b2f38'), { cast: false });
+  inlay.rotation.x = -Math.PI / 2;
+  inlay.position.y = TABLE_TOP + 0.0008;
+  mt.add(top, apron, inlay);
+
+  // charcoal column on a four-arm star base with glides
+  const charcoal = metal('#2d3039', 0.4);
+  const column = mesh(new THREE.CylinderGeometry(0.055, 0.07, TABLE_TOP - 0.09, 24), charcoal);
+  column.position.y = (TABLE_TOP - 0.09) / 2 + 0.03;
+  mt.add(column);
+  for (let i = 0; i < 4; i++) {
+    const a = Math.PI / 4 + (i / 4) * Math.PI * 2;
+    const arm = mesh(roundedBox(0.07, 0.035, 0.42, 0.015), charcoal);
+    arm.position.set(Math.sin(a) * 0.21, 0.03, Math.cos(a) * 0.21);
+    arm.rotation.y = a;
+    const glide = mesh(new THREE.CylinderGeometry(0.025, 0.028, 0.014, 16), plastic('#15171c', 0.6));
+    glide.position.set(Math.sin(a) * 0.4, 0.007, Math.cos(a) * 0.4);
+    mt.add(arm, glide);
+  }
+
+  // four conference chairs on the diagonals, tucked under the edge and facing the centre
+  for (let i = 0; i < 4; i++) {
+    const a = Math.PI / 4 + (i / 4) * Math.PI * 2;
+    const chair = buildMeetingChair();
+    const r = 0.82 + (i % 2) * 0.04; // not perfectly aligned: looks used
+    chair.position.set(Math.sin(a) * r, 0, Math.cos(a) * r);
+    chair.rotation.y = a + Math.PI + (i % 2 ? 0.12 : -0.08);
+    mt.add(chair);
+  }
+
+  // a notepad and pen at each standing place
+  const penColors = ['#1f3a93', '#111318', '#b0302f', '#1f3a93'];
+  MEETING_SIDES.forEach(([dx, dz], i) => {
+    const facing = Math.atan2(dx, dz);
+    const place = new THREE.Group();
+    place.position.set(dx * 0.5, TABLE_TOP, dz * 0.5);
+    place.rotation.y = facing + (i % 2 ? 0.15 : -0.1);
+    const pad = mesh(roundedBox(0.13, 0.008, 0.18, 0.004), matte('#fbfaf5'), { cast: false });
+    pad.position.y = 0.004;
+    const page = new THREE.Mesh(new THREE.PlaneGeometry(0.128, 0.176), new THREE.MeshStandardMaterial({ map: notepadTexture(i + 1), roughness: 0.9 }));
+    page.rotation.x = -Math.PI / 2;
+    page.position.y = 0.0085;
+    const pen = buildPen(penColors[i]);
+    pen.position.set(0.095, 0.007, 0.01);
+    pen.rotation.y = 0.25;
+    place.add(pad, page, pen);
+    mt.add(place);
+  });
+
+  // laptop, open, showing the SOC dashboard
+  const laptop = new THREE.Group();
+  const shell = metal('#c9ccd3', 0.3);
+  const lbase = mesh(roundedBox(0.3, 0.014, 0.21, 0.006), shell);
+  const keys = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.1), matte('#2b2f38'));
+  keys.rotation.x = -Math.PI / 2;
+  keys.position.set(0, 0.0075, -0.02);
+  const hinge = new THREE.Group();
+  hinge.position.set(0, 0.007, -0.105);
+  hinge.rotation.x = -0.28;
+  const lid = mesh(roundedBox(0.3, 0.2, 0.01, 0.006), shell);
+  lid.position.y = 0.1;
+  const display = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.27, 0.17),
+    screenMat(
+      canvasTexture(256, 160, (ctx, w, h) => {
+        ctx.fillStyle = '#0d1020';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#6366f1';
+        ctx.fillRect(10, 10, 70, 8);
+        const bars = [40, 62, 34, 80, 55, 96, 70];
+        bars.forEach((b, k) => {
+          ctx.fillStyle = k === 5 ? '#ff6b6e' : '#4cc38a';
+          ctx.fillRect(14 + k * 22, h - 16 - b, 14, b);
+        });
+        ctx.strokeStyle = '#a5b4fc';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let x = 10; x < w - 10; x += 6) ctx.lineTo(x, 52 - Math.sin(x * 0.05) * 14);
+        ctx.stroke();
+      }),
+    ),
+  );
+  display.position.set(0, 0.1, 0.0055);
+  hinge.add(lid, display);
+  laptop.add(lbase, keys, hinge);
+  laptop.position.set(0.3, TABLE_TOP + 0.007, -0.3);
+  laptop.rotation.y = -0.75 + Math.PI;
+  mt.add(laptop);
+
+  // conference speakerphone in the middle; its ring breathes while the room is in use
+  const phone = new THREE.Group();
+  phone.add(mesh(lathe([[0, 0], [0.085, 0], [0.095, 0.01], [0.09, 0.026], [0, 0.03]], 40), plastic('#1f222a', 0.45)));
+  const grill = mesh(new THREE.CircleGeometry(0.07, 32), matte('#3a3f4b'), { cast: false });
+  grill.rotation.x = -Math.PI / 2;
+  grill.position.y = 0.0305;
+  const ringMat = new THREE.MeshBasicMaterial({ color: '#38bdf8', toneMapped: false, transparent: true, opacity: 0.85 });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.078, 0.0035, 8, 48), ringMat);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.029;
+  phone.add(grill, ring);
+  phone.position.y = TABLE_TOP;
+  mt.add(phone);
+  updaters.push((_dt, time) => {
+    ringMat.opacity = 0.45 + 0.4 * (0.5 + 0.5 * Math.sin(time * 1.6));
+  });
+
+  // water carafe with two glasses, and two coffee mugs
+  const carafe = mesh(lathe([[0, 0], [0.045, 0], [0.05, 0.02], [0.048, 0.12], [0.03, 0.16], [0.032, 0.19], [0, 0.19]], 32), glass());
+  carafe.position.set(-0.32, TABLE_TOP, -0.22);
+  mt.add(carafe);
+  for (const [x, z] of [[-0.22, -0.3], [-0.38, -0.1]] as [number, number][]) {
+    const cup = mesh(lathe([[0, 0], [0.026, 0], [0.03, 0.09], [0, 0.09]], 24), glass());
+    cup.position.set(x, TABLE_TOP, z);
+    mt.add(cup);
+  }
+  const mugA = buildMug('#f5f1ea');
+  mugA.position.set(0.36, TABLE_TOP, 0.24);
+  mugA.rotation.y = 0.8;
+  const mugB = buildMug('#6366f1');
+  mugB.position.set(-0.3, TABLE_TOP, 0.3);
+  mugB.rotation.y = -1.2;
+  mt.add(mugA, mugB);
+  return mt;
 }

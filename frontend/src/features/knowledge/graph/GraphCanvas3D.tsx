@@ -1,3 +1,4 @@
+import { useUiStore } from '@/stores/uiStore';
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import ForceGraph3D, { ForceGraphMethods, LinkObject, NodeObject } from 'react-force-graph-3d';
 import * as THREE from 'three';
@@ -29,10 +30,13 @@ interface NodeVisual {
   label: SpriteText;
 }
 
-const SURFACE = '#0B0D12';
-const LINK = '#5B6270';
-const LINK_DIM = '#1A1E28';
-const LINK_HOT = '#E5E7EB';
+/** Scene colours per theme (WebGL cannot read CSS variables). */
+const PALETTES3D = {
+  dark: { surface: '#0B0D12', link: '#5B6270', linkDim: '#1A1E28', linkHot: '#E5E7EB', text: '#E5E7EB', hot: '#FFFFFF',
+    seed: '#FDE7B0', linkText: '#C7CBD3', labelBg: 'rgba(11,13,18,0.72)', linkLabelBg: 'rgba(11,13,18,0.8)' },
+  light: { surface: '#F4F5F8', link: '#94A3B8', linkDim: '#E2E6EC', linkHot: '#1F2430', text: '#1F2430', hot: '#111827',
+    seed: '#8A5A00', linkText: '#3B4250', labelBg: 'rgba(255,255,255,0.85)', linkLabelBg: 'rgba(255,255,255,0.9)' },
+};
 const FONT = 'Inter, ui-sans-serif, system-ui, sans-serif';
 
 /**
@@ -112,6 +116,8 @@ const GraphCanvas3D = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
     const labelLimit = labelAll ? graphData.nodes.length : Math.max(10, Math.round(graphData.nodes.length * 0.1));
 
     // Node objects are built once per data set; highlight changes only mutate materials.
+    const mode = useUiStore((st) => st.resolvedTheme);
+    const P = PALETTES3D[mode];
     const nodeObject = useCallback(
       (node: FNode) => {
         const cached = visuals.current.get(node.id);
@@ -125,10 +131,10 @@ const GraphCanvas3D = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
           opacity: 0.95,
         });
         const sphere = new THREE.Mesh(new THREE.SphereGeometry(node.r, 24, 16), material);
-        const label = new SpriteText(node.label, 6, '#E5E7EB');
+        const label = new SpriteText(node.label, 6, P.text);
         label.fontFace = FONT;
         label.fontWeight = '600';
-        label.backgroundColor = 'rgba(11,13,18,0.72)';
+        label.backgroundColor = P.labelBg;
         label.padding = [3, 1.5];
         label.borderRadius = 2.5;
         label.position.set(0, -(node.r + 6), 0);
@@ -160,10 +166,10 @@ const GraphCanvas3D = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
       (link: FLink) => {
         let sprite = linkLabels.current.get(link.id);
         if (!sprite) {
-          sprite = new SpriteText(link.label, 4, '#C7CBD3');
+          sprite = new SpriteText(link.label, 4, P.linkText);
           sprite.fontFace = FONT;
           sprite.fontWeight = '600';
-          sprite.backgroundColor = 'rgba(11,13,18,0.8)';
+          sprite.backgroundColor = P.linkLabelBg;
           sprite.padding = [1.5, 0.8];
           sprite.borderRadius = 2;
           sprite.visible = false;
@@ -206,10 +212,11 @@ const GraphCanvas3D = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
         v.sphere.material.emissiveIntensity = selected || spot ? 0.75 : act || (!activation && n.raw.matched) ? 0.45 : 0.18;
         v.sphere.scale.setScalar(selected || spot ? 1.3 : n.id === hoverNode ? 1.15 : 1);
         v.halo.visible = inFocus && (!!act || spot);
-        v.halo.material.color.set(spot ? '#FFFFFF' : TRACE_GOLD);
+        v.halo.material.color.set(spot ? P.hot : TRACE_GOLD);
         v.label.visible =
           inFocus && (!!highlight || !!act || spot || (!activation && n.raw.matched) || (!activation && n.rank < labelLimit));
-        v.label.color = selected || spot ? '#FFFFFF' : act?.kind === 'seed' ? '#FDE7B0' : '#E5E7EB';
+        v.label.color = selected || spot ? P.hot : act?.kind === 'seed' ? P.seed : P.text;
+        if (v.label.backgroundColor !== P.labelBg) v.label.backgroundColor = P.labelBg;
         // Traced entities get larger names: the camera frames the whole retrieved subgraph.
         const textHeight = act || spot ? (act?.kind === 'seed' || spot ? 10 : 8) : 6;
         if (v.label.textHeight !== textHeight) {
@@ -217,14 +224,18 @@ const GraphCanvas3D = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
           v.label.position.set(0, -(n.r + textHeight), 0);
         }
       },
-      [highlight, selectedId, hoverNode, labelLimit, activation]
+      [highlight, selectedId, hoverNode, labelLimit, activation, P]
     );
     const styleLink = useCallback(
       (l: FLink, sprite: SpriteText) => {
         const showAll = showRelationLabels && graphData.links.length <= 40 && !highlight && !activation;
         sprite.visible = highlight ? linkIsHot(highlight, l) : activation ? activation.links.has(l.id) : showAll;
+        if (sprite.color !== P.linkText) {
+          sprite.color = P.linkText;
+          sprite.backgroundColor = P.linkLabelBg;
+        }
       },
-      [highlight, activation, showRelationLabels, graphData]
+      [highlight, activation, showRelationLabels, graphData, P]
     );
     styleRef.current = { styleNode, styleLink };
 
@@ -399,7 +410,7 @@ const GraphCanvas3D = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
             width={size.width}
             height={size.height}
             graphData={graphData}
-            backgroundColor={SURFACE}
+            backgroundColor={P.surface}
             showNavInfo={false}
             rendererConfig={{ antialias: true, preserveDrawingBuffer: true }}
             nodeId="id"
@@ -410,10 +421,10 @@ const GraphCanvas3D = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
             linkThreeObjectExtend
             linkPositionUpdate={placeLinkLabel as any}
             linkColor={(l) => {
-              if (highlight) return linkIsHot(highlight, l) ? LINK_HOT : LINK_DIM;
-              if (!activation) return LINK;
+              if (highlight) return linkIsHot(highlight, l) ? P.linkHot : P.linkDim;
+              if (!activation) return P.link;
               const act = activation.links.get(l.id);
-              return act ? (act.kind === 'path' ? TRACE_GOLD : TRACE_CYAN) : LINK_DIM;
+              return act ? (act.kind === 'path' ? TRACE_GOLD : TRACE_CYAN) : P.linkDim;
             }}
             linkWidth={(l) => (linkIsHot(highlight, l) ? 1.1 : activation?.links.has(l.id) ? 1.3 : 0)}
             linkOpacity={activation ? 0.75 : 0.55}

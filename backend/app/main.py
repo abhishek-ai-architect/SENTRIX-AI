@@ -17,6 +17,7 @@ from app.knowledge.router import router as knowledge_router
 from app.llm.router import router as llm_router
 from app.realtime.router import router as realtime_router
 from app.reports.router import router as reports_router
+from app.intel.router import router as intel_router
 from app.weblogs.router import router as weblogs_router
 from app.learning.router import router as learning_router
 from app.threats.router import router as threats_router
@@ -143,6 +144,7 @@ app.include_router(learning_router, prefix=settings.API_V1_PREFIX)
 app.include_router(threats_router, prefix=settings.API_V1_PREFIX)
 app.include_router(email_router, prefix=settings.API_V1_PREFIX)
 app.include_router(notification_activity_router, prefix=settings.API_V1_PREFIX)
+app.include_router(intel_router, prefix=settings.API_V1_PREFIX)
 # Include WebSockets at both /ws and /api/v1/ws for reverse proxy convenience
 app.include_router(realtime_router, prefix=settings.API_V1_PREFIX)
 app.include_router(realtime_router)

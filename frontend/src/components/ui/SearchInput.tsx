@@ -45,7 +45,7 @@ export const SearchInput: React.FC<SearchInputProps> = ({
         value={localValue}
         onChange={(e) => setLocalValue(e.target.value)}
         placeholder={placeholder}
-        className="w-full bg-[#12151E] border border-white/[0.08] rounded-lg pl-9 pr-8 py-1.5 text-sm text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/40 transition-colors"
+        className="w-full bg-panel border border-white/[0.08] rounded-lg pl-9 pr-8 py-1.5 text-sm text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/40 transition-colors"
       />
       <div className="absolute right-2.5 flex items-center">
         {isLoading ? (

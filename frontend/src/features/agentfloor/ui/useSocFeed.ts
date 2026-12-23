@@ -37,6 +37,10 @@ export function useSocFeed(onLogs: (logs: SocLog[]) => void, names: Record<strin
         }
         return;
       }
+      if (e.type === 'campaign') {
+        setStatus((s) => (s ? { ...s, campaign: e.campaign } : s));
+        return;
+      }
       if (e.type === 'batch' && e.records.length) {
         setLastAt(Date.now());
         const batch = e.records.map((r) => toSocLog(r, namesRef.current));

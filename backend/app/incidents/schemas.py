@@ -63,4 +63,6 @@ class DashboardMetricsResponse(BaseModel):
     severity_distribution: Dict[str, int]
     status_distribution: Dict[str, int]
     recent_activity_timeline: List[Dict[str, Any]]
+    # security events ingested per hour, last 24 h, oldest first
+    event_timeline: List[Dict[str, Any]] = []
 

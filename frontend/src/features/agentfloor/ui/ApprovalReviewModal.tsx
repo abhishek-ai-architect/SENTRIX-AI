@@ -99,7 +99,7 @@ export const ApprovalReviewModal: React.FC<{
           </div>
           {e.description && <p className="text-[12px] text-neutral-300">{e.description}</p>}
           <div className="grid grid-cols-1 md:grid-cols-[1fr_260px] gap-3">
-            <pre className="max-h-72 overflow-auto rounded-lg bg-[#0a0d16] border border-white/[0.06] p-2.5 text-[10.5px] leading-snug text-sky-100 font-mono whitespace-pre" aria-label="Emulation code">{e.code}</pre>
+            <pre className="max-h-72 overflow-auto rounded-lg bg-sunken border border-white/[0.06] p-2.5 text-[10.5px] leading-snug text-sky-100 font-mono whitespace-pre" aria-label="Emulation code">{e.code}</pre>
             <div className="space-y-2">
               <ul className="space-y-1" aria-label="Verification checks">
                 {(v?.checks ?? []).map((c) => (
@@ -127,7 +127,7 @@ export const ApprovalReviewModal: React.FC<{
               {e.sample_output.length > 0 && (
                 <div>
                   <div className="text-[9.5px] font-mono uppercase text-neutral-500 mb-0.5">Sample output ({e.sample_output.length})</div>
-                  <ul className="max-h-24 overflow-auto rounded bg-[#0a0d16] border border-white/[0.06] p-1.5 space-y-0.5">
+                  <ul className="max-h-24 overflow-auto rounded bg-sunken border border-white/[0.06] p-1.5 space-y-0.5">
                     {e.sample_output.slice(0, 8).map((r, i) => (
                       <li key={i} className={clsx('text-[9.5px] font-mono truncate', r.detections?.length ? 'text-[#ff8a85]' : 'text-neutral-400')}>
                         {String(r.method ?? r.event_type ?? '')} {String(r.path ?? r.description ?? '')} {String(r.status ?? '')}
@@ -148,7 +148,7 @@ export const ApprovalReviewModal: React.FC<{
                 onChange={(ev) => setNote(ev.target.value)}
                 placeholder="Review note (optional)"
                 aria-label="Review note"
-                className="flex-1 min-w-[200px] bg-[#181D29] border border-white/[0.08] text-xs text-neutral-200 rounded-lg px-2.5 py-2 focus:outline-none focus:border-indigo-500"
+                className="flex-1 min-w-[200px] bg-raised border border-white/[0.08] text-xs text-neutral-200 rounded-lg px-2.5 py-2 focus:outline-none focus:border-indigo-500"
               />
               <button type="button" disabled={busy} onClick={() => reject.mutate()} className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-3 py-2 text-[12px] text-neutral-200 hover:border-[#ff6b6e]/60 hover:text-white disabled:opacity-50">
                 {reject.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <X className="w-3.5 h-3.5" />} Reject

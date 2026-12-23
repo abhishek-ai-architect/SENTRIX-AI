@@ -34,8 +34,8 @@ const SUGGESTIONS = [
 /** Shown until the first words of the answer arrive: what the server is doing right now. */
 const Thinking: React.FC<{ status: string }> = ({ status }) => (
   <div className="flex gap-3 items-start" role="status" aria-live="polite">
-    <div className="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center text-white shrink-0 animate-pulse"><Bot className="w-4 h-4" /></div>
-    <div className="rounded-2xl rounded-tl-sm border border-white/[0.08] bg-[#181D29] px-4 py-2.5 text-[12px] text-neutral-300 flex items-center gap-2.5">
+    <div className="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center text-on-accent shrink-0 animate-pulse"><Bot className="w-4 h-4" /></div>
+    <div className="rounded-2xl rounded-tl-sm border border-white/[0.08] bg-raised px-4 py-2.5 text-[12px] text-neutral-300 flex items-center gap-2.5">
       <span className="flex gap-1">{[0, 1, 2].map((i) => <span key={i} className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-bounce" style={{ animationDelay: `${i * 120}ms` }} />)}</span>
       {status}…
     </div>
@@ -191,10 +191,10 @@ export const AssistantPage: React.FC = () => {
   };
 
   return (
-    <div className="h-[calc(100vh-8rem)] flex border border-white/[0.08] rounded-2xl overflow-hidden bg-[#12151E] shadow-2xl">
-      <aside className="w-64 border-r border-white/[0.07] bg-[#0E1017] flex flex-col shrink-0" aria-label="Conversations">
+    <div className="h-[calc(100vh-8rem)] flex border border-white/[0.08] rounded-2xl overflow-hidden bg-panel shadow-2xl">
+      <aside className="w-64 border-r border-white/[0.07] bg-panel-2 flex flex-col shrink-0" aria-label="Conversations">
         <div className="p-3 border-b border-white/[0.06]">
-          <button type="button" onClick={newSession} className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3 py-2 text-[12px] font-semibold text-white">
+          <button type="button" onClick={newSession} className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3 py-2 text-[12px] font-semibold text-on-accent">
             <Plus className="w-4 h-4" /> New conversation
           </button>
         </div>
@@ -251,22 +251,22 @@ export const AssistantPage: React.FC = () => {
               const isAnswer = !!m.meta?.reply_to;
               return (
                 <div key={m.id} className="flex gap-3 justify-end">
-                  <div className={clsx('max-w-[70%] rounded-2xl rounded-tr-sm px-4 py-2.5 text-[12.5px] leading-relaxed', isAnswer ? 'bg-emerald-600/20 border border-emerald-500/30 text-emerald-50' : 'bg-indigo-600 text-white')}>
+                  <div className={clsx('max-w-[70%] rounded-2xl rounded-tr-sm px-4 py-2.5 text-[12.5px] leading-relaxed', isAnswer ? 'bg-emerald-600/20 border border-emerald-500/30 text-emerald-50' : 'bg-indigo-600 text-on-accent')}>
                     {isAnswer && <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wide text-emerald-300 mr-1.5"><CheckCircle2 className="w-3 h-3" />Answer</span>}
                     <span className="whitespace-pre-wrap">{m.content}</span>
                   </div>
-                  <div className="w-7 h-7 rounded-lg bg-[#22293A] border border-white/[0.1] flex items-center justify-center text-neutral-300 shrink-0"><UserIcon className="w-4 h-4" /></div>
+                  <div className="w-7 h-7 rounded-lg bg-raised border border-white/[0.1] flex items-center justify-center text-neutral-300 shrink-0"><UserIcon className="w-4 h-4" /></div>
                 </div>
               );
             }
             return (
               <div key={m.id} className="flex gap-3">
-                <div className="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center text-white shrink-0 shadow-md"><Bot className="w-4 h-4" /></div>
+                <div className="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center text-on-accent shrink-0 shadow-md"><Bot className="w-4 h-4" /></div>
                 <article className="flex-1 min-w-0 max-w-4xl" aria-label="Assistant answer">
                   {m.blocks?.length ? (
                     <AssistantBlocks blocks={m.blocks} messageId={m.id} answers={answers[m.id] ?? {}} handlers={handlers} isLatest={m.id === lastAssistantId} />
                   ) : (
-                    <div className="rounded-2xl rounded-tl-sm border border-white/[0.08] bg-[#181D29] p-4"><Markdown text={m.content} /></div>
+                    <div className="rounded-2xl rounded-tl-sm border border-white/[0.08] bg-raised p-4"><Markdown text={m.content} /></div>
                   )}
                   {m.meta?.cached && (
                     <p className="mt-2 inline-flex items-center gap-1.5 text-[10.5px] text-neutral-500" title={m.meta.cached_question ? `Same meaning as: “${m.meta.cached_question}”` : undefined}>
@@ -292,12 +292,12 @@ export const AssistantPage: React.FC = () => {
           {pending && (
             <>
               <div className="flex gap-3 justify-end">
-                <div className={clsx('max-w-[70%] rounded-2xl rounded-tr-sm px-4 py-2.5 text-[12.5px]', pending.answer ? 'bg-emerald-600/20 border border-emerald-500/30 text-emerald-50' : 'bg-indigo-600 text-white')}>{pending.content}</div>
-                <div className="w-7 h-7 rounded-lg bg-[#22293A] border border-white/[0.1] flex items-center justify-center text-neutral-300 shrink-0"><UserIcon className="w-4 h-4" /></div>
+                <div className={clsx('max-w-[70%] rounded-2xl rounded-tr-sm px-4 py-2.5 text-[12.5px]', pending.answer ? 'bg-emerald-600/20 border border-emerald-500/30 text-emerald-50' : 'bg-indigo-600 text-on-accent')}>{pending.content}</div>
+                <div className="w-7 h-7 rounded-lg bg-raised border border-white/[0.1] flex items-center justify-center text-neutral-300 shrink-0"><UserIcon className="w-4 h-4" /></div>
               </div>
               {pending.text || pending.blocks.length ? (
                 <div className="flex gap-3">
-                  <div className="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center text-white shrink-0 shadow-md"><Bot className="w-4 h-4" /></div>
+                  <div className="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center text-on-accent shrink-0 shadow-md"><Bot className="w-4 h-4" /></div>
                   <article className="flex-1 min-w-0 max-w-4xl space-y-2.5" aria-label="Assistant answer (being written)" aria-busy="true">
                     {pending.text && <Markdown text={`${pending.text.trimEnd()}${pending.blocks.length ? '' : ' ▍'}`} />}
                     {pending.blocks.length > 0 && (
@@ -313,8 +313,8 @@ export const AssistantPage: React.FC = () => {
           <div ref={endRef} />
         </div>
 
-        <form onSubmit={submit} className="p-3 border-t border-white/[0.07] bg-[#0E1017]">
-          <div className="flex items-end gap-2 rounded-xl border border-white/[0.1] bg-[#161A24] px-3 py-2 focus-within:border-indigo-500/50">
+        <form onSubmit={submit} className="p-3 border-t border-white/[0.07] bg-panel-2">
+          <div className="flex items-end gap-2 rounded-xl border border-white/[0.1] bg-panel px-3 py-2 focus-within:border-indigo-500/50">
             <textarea
               ref={inputRef}
               value={inputText}
@@ -336,7 +336,7 @@ export const AssistantPage: React.FC = () => {
                 <Square className="w-3 h-3 fill-current" /> Stop
               </button>
             ) : (
-              <button type="submit" disabled={!inputText.trim()} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-40" aria-label="Send">
+              <button type="submit" disabled={!inputText.trim()} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3 py-1.5 text-[12px] font-semibold text-on-accent disabled:opacity-40" aria-label="Send">
                 <Send className="w-3.5 h-3.5" /> Send
               </button>
             )}

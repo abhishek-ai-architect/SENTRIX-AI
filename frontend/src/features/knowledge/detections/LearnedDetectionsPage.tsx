@@ -212,7 +212,7 @@ export const LearnedDetectionsPage: React.FC = () => {
       {/* Lifecycle */}
       <ol className="grid grid-cols-1 md:grid-cols-5 gap-2" aria-label="How a learned detection works">
         {LIFECYCLE.map(({ icon: Icon, title, text }, i) => (
-          <li key={title} className="relative p-3 rounded-xl bg-[#12151E] border border-white/[0.06]">
+          <li key={title} className="relative p-3 rounded-xl bg-panel border border-white/[0.06]">
             <div className="flex items-center gap-2 text-xs font-semibold text-white">
               <span className="w-5 h-5 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-mono flex items-center justify-center">
                 {i + 1}
@@ -239,7 +239,7 @@ export const LearnedDetectionsPage: React.FC = () => {
             value: summary ? `${summary.true_positives}✓ ${summary.false_positives}✗` : undefined,
           },
         ].map(({ label, value }) => (
-          <div key={label} className="p-3 rounded-xl bg-[#12151E] border border-white/[0.06]">
+          <div key={label} className="p-3 rounded-xl bg-panel border border-white/[0.06]">
             <div className="text-[10px] uppercase tracking-wider text-neutral-500 font-mono">{label}</div>
             <div className="text-xl font-semibold font-mono mt-1 text-white">
               {value == null ? '—' : typeof value === 'number' ? value.toLocaleString('en-US') : value}
@@ -250,7 +250,7 @@ export const LearnedDetectionsPage: React.FC = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
         {/* Test a log line */}
-        <section className="lg:col-span-3 p-4 rounded-xl bg-[#12151E] border border-white/[0.06]" aria-labelledby="probe-title">
+        <section className="lg:col-span-3 p-4 rounded-xl bg-panel border border-white/[0.06]" aria-labelledby="probe-title">
           <h3 id="probe-title" className="flex items-center gap-2 text-sm font-semibold text-white">
             <FlaskConical className="w-4 h-4 text-emerald-400" /> Test a log line
           </h3>
@@ -269,13 +269,13 @@ export const LearnedDetectionsPage: React.FC = () => {
               onChange={(e) => setProbe(e.target.value)}
               rows={2}
               aria-label="Log line to test"
-              className="w-full rounded-lg bg-[#0E1118] border border-white/[0.08] px-3 py-2 font-mono text-xs text-neutral-200 focus:outline-none focus:border-emerald-500"
+              className="w-full rounded-lg bg-panel-2 border border-white/[0.08] px-3 py-2 font-mono text-xs text-neutral-200 focus:outline-none focus:border-emerald-500"
             />
             <div className="flex items-center gap-2">
               <button
                 type="submit"
                 disabled={test.isPending || !probe.trim()}
-                className="px-3 py-1.5 rounded-lg text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50"
+                className="px-3 py-1.5 rounded-lg text-xs font-medium text-on-accent bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50"
               >
                 Run detections
               </button>
@@ -317,7 +317,7 @@ export const LearnedDetectionsPage: React.FC = () => {
         </section>
 
         {/* Technique coverage */}
-        <section className="lg:col-span-2 p-4 rounded-xl bg-[#12151E] border border-white/[0.06]" aria-labelledby="coverage-title">
+        <section className="lg:col-span-2 p-4 rounded-xl bg-panel border border-white/[0.06]" aria-labelledby="coverage-title">
           <h3 id="coverage-title" className="text-sm font-semibold text-white">ATT&CK coverage</h3>
           <p className="text-[11px] text-neutral-500 mt-0.5">Learned patterns per technique, and how often they fired.</p>
           <ul className="mt-3 space-y-2">
@@ -343,7 +343,7 @@ export const LearnedDetectionsPage: React.FC = () => {
       </div>
 
       {/* Pattern table */}
-      <section className="rounded-xl bg-[#12151E] border border-white/[0.06]" aria-labelledby="patterns-title">
+      <section className="rounded-xl bg-panel border border-white/[0.06]" aria-labelledby="patterns-title">
         <div className="flex flex-wrap items-center justify-between gap-3 p-3 border-b border-white/[0.06]">
           <h3 id="patterns-title" className="text-sm font-semibold text-white px-1">
             Patterns <span className="text-neutral-500 font-mono text-xs">{filtered.length}</span>
@@ -358,7 +358,7 @@ export const LearnedDetectionsPage: React.FC = () => {
                   onClick={() => setKind(k)}
                   className={clsx(
                     'px-2.5 py-1 rounded-md text-[11px] border transition-colors',
-                    kind === k ? 'bg-emerald-600 border-emerald-500 text-white' : 'border-white/[0.08] text-neutral-400 hover:text-white'
+                    kind === k ? 'bg-emerald-600 border-emerald-500 text-on-accent' : 'border-white/[0.08] text-neutral-400 hover:text-white'
                   )}
                 >
                   {k ? KIND_META[k].label : 'All'}
@@ -445,7 +445,7 @@ export const LearnedDetectionsPage: React.FC = () => {
                               className="flex items-center gap-2"
                             >
                               <span className={clsx('relative w-7 h-4 rounded-full transition-colors', p.status === 'ACTIVE' ? 'bg-emerald-600' : 'bg-white/10')}>
-                                <span className={clsx('absolute top-0.5 w-3 h-3 rounded-full bg-white transition-all', p.status === 'ACTIVE' ? 'left-3.5' : 'left-0.5')} />
+                                <span className={clsx('absolute top-0.5 w-3 h-3 rounded-full bg-on-accent transition-all', p.status === 'ACTIVE' ? 'left-3.5' : 'left-0.5')} />
                               </span>
                               <span className={clsx('text-[11px]', STATUS_META[p.status].tone)}>{STATUS_META[p.status].label}</span>
                             </button>

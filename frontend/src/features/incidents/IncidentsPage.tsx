@@ -153,7 +153,7 @@ export const IncidentsPage: React.FC = () => {
       </div>
 
       {/* Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-[#12151E] border border-white/[0.06]">
+      <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-panel border border-white/[0.06]">
         <SearchInput
           value={search}
           onChange={(val) => {
@@ -172,7 +172,7 @@ export const IncidentsPage: React.FC = () => {
                 setSeverityFilter(e.target.value);
                 setPage(1);
               }}
-              className="bg-[#181D29] border border-white/[0.08] text-xs text-neutral-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-indigo-500"
+              className="bg-raised border border-white/[0.08] text-xs text-neutral-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-indigo-500"
             >
               <option value="">All Severities</option>
               <option value="CRITICAL">Critical</option>
@@ -188,7 +188,7 @@ export const IncidentsPage: React.FC = () => {
               setStatusFilter(e.target.value);
               setPage(1);
             }}
-            className="bg-[#181D29] border border-white/[0.08] text-xs text-neutral-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-indigo-500"
+            className="bg-raised border border-white/[0.08] text-xs text-neutral-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-indigo-500"
           >
             <option value="">All Statuses</option>
             <option value="NEW">New</option>

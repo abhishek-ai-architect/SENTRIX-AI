@@ -48,7 +48,7 @@ export const DataPagination: React.FC<DataPaginationProps> = ({
   };
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-4 py-3 px-4 border-t border-white/[0.06] bg-[#0E1118] text-xs text-neutral-400 select-none">
+    <div className="flex flex-wrap items-center justify-between gap-4 py-3 px-4 border-t border-white/[0.06] bg-panel-2 text-xs text-neutral-400 select-none">
       {/* Total & Range Display */}
       <div className="flex items-center gap-2">
         <span>
@@ -63,7 +63,7 @@ export const DataPagination: React.FC<DataPaginationProps> = ({
             <select
               value={pageSize}
               onChange={(e) => onPageSizeChange(Number(e.target.value))}
-              className="bg-[#161A24] border border-white/[0.08] text-neutral-200 rounded px-2 py-1 text-xs focus:outline-none focus:border-indigo-500"
+              className="bg-panel border border-white/[0.08] text-neutral-200 rounded px-2 py-1 text-xs focus:outline-none focus:border-indigo-500"
             >
               {pageSizeOptions.map((opt) => (
                 <option key={opt} value={opt}>
@@ -113,7 +113,7 @@ export const DataPagination: React.FC<DataPaginationProps> = ({
               onClick={() => onPageChange(Number(num))}
               className={`min-w-7 h-7 px-2 rounded-md font-medium transition-all ${
                 isCurrent
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-indigo-600 text-on-accent shadow-sm'
                   : 'hover:bg-white/[0.08] text-neutral-300'
               }`}
             >

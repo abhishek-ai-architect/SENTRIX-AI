@@ -37,7 +37,7 @@ export const RetrievalPlayground: React.FC = () => {
             onChange={(e) => setQuery(e.target.value)}
             aria-label="Retrieval test query"
             placeholder="Ask what an agent would ask, e.g. “contain LockBit on file servers” or “CVE-2024-3400”"
-            className="w-full bg-[#0E1118] border border-white/[0.08] rounded-lg pl-9 pr-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
+            className="w-full bg-panel-2 border border-white/[0.08] rounded-lg pl-9 pr-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
           />
         </div>
         <select
@@ -45,7 +45,7 @@ export const RetrievalPlayground: React.FC = () => {
           onChange={(e) => setMode(e.target.value as RetrievalMode)}
           aria-label="Retrieval mode"
           title={MODES.find((m) => m.value === mode)?.hint}
-          className="bg-[#0E1118] border border-white/[0.08] rounded-lg px-2.5 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
+          className="bg-panel-2 border border-white/[0.08] rounded-lg px-2.5 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
         >
           {MODES.map((m) => (
             <option key={m.value} value={m.value}>
@@ -71,7 +71,7 @@ export const RetrievalPlayground: React.FC = () => {
               <p className="text-xs text-neutral-400">No trained knowledge matched. Train documents first.</p>
             )}
             {data.chunks.map((c) => (
-              <div key={c.chunk_id} className="p-3 rounded-lg bg-[#0E1118] border border-white/[0.06]">
+              <div key={c.chunk_id} className="p-3 rounded-lg bg-panel-2 border border-white/[0.06]">
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <Link to={`/knowledge/${c.document_id}`} className="text-xs font-semibold text-indigo-300 hover:underline truncate">
                     {c.title}

@@ -1,9 +1,47 @@
 @import "tailwindcss";
 
+/*
+ * Colour themes. Dark is the original graphite palette; light is selected by the "light" class
+ * on <html> (set before first paint from the saved preference, see index.html and uiStore).
+ * Surfaces are semantic tokens (bg-canvas, bg-panel, bg-panel-2, bg-raised, bg-sunken). The light
+ * theme also remaps Tailwind's neutral scale (inverted) and the pastel accent shades used as text
+ * on dark (100-400 become darker shades), so existing classes stay readable on white without
+ * per-component changes. Charts and SVG read the same variables (var(--sx-grid) and friends).
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant light (&:where(.light, .light *));
+
+@theme {
+  --color-canvas: var(--sx-canvas);
+  --color-panel: var(--sx-panel);
+  --color-panel-2: var(--sx-panel-2);
+  --color-raised: var(--sx-raised);
+  --color-sunken: var(--sx-sunken);
+  --color-ink: var(--sx-ink);
+  /* always white: text and knobs on solid accent backgrounds */
+  --color-on-accent: #ffffff;
+}
+
 @layer base {
   :root {
-    --bg-base: #090A0F;
-    --bg-surface: #12151D;
+    color-scheme: dark;
+    --sx-canvas: #090A0F;
+    --sx-panel: #12151E;
+    --sx-panel-2: #0E1118;
+    --sx-raised: #181D29;
+    --sx-sunken: #0B0D12;
+    --sx-ink: #F3F4F6;
+    --sx-muted: #9CA3AF;
+    --sx-grid: rgba(255, 255, 255, 0.06);
+    --sx-axis: #8b8d98;
+    --sx-tooltip: #151924;
+    --sx-tooltip-border: rgba(255, 255, 255, 0.1);
+    --sx-scrollbar: rgba(255, 255, 255, 0.12);
+    --sx-scrollbar-hover: rgba(255, 255, 255, 0.22);
+    --sx-shadow: rgba(0, 0, 0, 0.4);
+
+    --bg-base: var(--sx-canvas);
+    --bg-surface: var(--sx-panel);
     --bg-card: #161A24;
     --bg-subtle: #1F2432;
     --border-subtle: rgba(255, 255, 255, 0.08);
@@ -17,8 +55,8 @@
 
   body {
     font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background-color: var(--bg-base);
-    color: #F3F4F6;
+    background-color: var(--sx-canvas);
+    color: var(--sx-ink);
     overflow-x: hidden;
   }
 
@@ -26,6 +64,132 @@
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     font-feature-settings: "tnum" 1, "zero" 1;
   }
+}
+
+/* Light theme: unlayered, so it wins over Tailwind's theme layer. */
+html.light {
+  color-scheme: light;
+  --sx-canvas: #F4F5F8;
+  --sx-panel: #FFFFFF;
+  --sx-panel-2: #F8F9FB;
+  --sx-raised: #EEF0F4;
+  --sx-sunken: #ECEEF3;
+  --sx-ink: #14161C;
+  --sx-muted: #5B6270;
+  --sx-grid: rgba(15, 23, 42, 0.08);
+  --sx-axis: #5B6270;
+  --sx-tooltip: #FFFFFF;
+  --sx-tooltip-border: rgba(15, 23, 42, 0.12);
+  --sx-scrollbar: rgba(15, 23, 42, 0.18);
+  --sx-scrollbar-hover: rgba(15, 23, 42, 0.3);
+  --sx-shadow: rgba(15, 23, 42, 0.08);
+  --bg-card: #FFFFFF;
+  --bg-subtle: #EEF0F4;
+  --border-subtle: rgba(15, 23, 42, 0.08);
+  --border-strong: rgba(15, 23, 42, 0.16);
+  /* "white" text and hairlines (text-white, border-white/10, bg-white/5) become ink on light */
+  --color-white: oklch(21% 0.006 285.885);
+  --color-neutral-50: oklch(14.5% 0 none);
+  --color-neutral-100: oklch(20.5% 0 none);
+  --color-neutral-200: oklch(26.9% 0 none);
+  --color-neutral-300: oklch(37.1% 0 none);
+  --color-neutral-400: oklch(43.9% 0 none);
+  --color-neutral-500: oklch(50% 0 none);
+  --color-neutral-600: oklch(55.6% 0 none);
+  --color-neutral-700: oklch(87% 0 none);
+  --color-neutral-800: oklch(92.2% 0 none);
+  --color-neutral-900: oklch(97% 0 none);
+  --color-neutral-950: oklch(98.5% 0 none);
+  --color-red-50: oklch(39.6% 0.141 25.723);
+  --color-red-100: oklch(44.4% 0.177 26.899);
+  --color-red-200: oklch(44.4% 0.177 26.899);
+  --color-red-300: oklch(50.5% 0.213 27.518);
+  --color-red-400: oklch(57.7% 0.245 27.325);
+  --color-orange-50: oklch(40.8% 0.123 38.172);
+  --color-orange-100: oklch(47% 0.157 37.304);
+  --color-orange-200: oklch(47% 0.157 37.304);
+  --color-orange-300: oklch(55.3% 0.195 38.402);
+  --color-orange-400: oklch(64.6% 0.222 41.116);
+  --color-amber-50: oklch(41.4% 0.112 45.904);
+  --color-amber-100: oklch(47.3% 0.137 46.201);
+  --color-amber-200: oklch(47.3% 0.137 46.201);
+  --color-amber-300: oklch(55.5% 0.163 48.998);
+  --color-amber-400: oklch(66.6% 0.179 58.318);
+  --color-yellow-50: oklch(42.1% 0.095 57.708);
+  --color-yellow-100: oklch(47.6% 0.114 61.907);
+  --color-yellow-200: oklch(47.6% 0.114 61.907);
+  --color-yellow-300: oklch(55.4% 0.135 66.442);
+  --color-yellow-400: oklch(68.1% 0.162 75.834);
+  --color-lime-50: oklch(40.5% 0.101 131.063);
+  --color-lime-100: oklch(45.3% 0.124 130.933);
+  --color-lime-200: oklch(45.3% 0.124 130.933);
+  --color-lime-300: oklch(53.2% 0.157 131.589);
+  --color-lime-400: oklch(64.8% 0.2 131.684);
+  --color-green-50: oklch(39.3% 0.095 152.535);
+  --color-green-100: oklch(44.8% 0.119 151.328);
+  --color-green-200: oklch(44.8% 0.119 151.328);
+  --color-green-300: oklch(52.7% 0.154 150.069);
+  --color-green-400: oklch(62.7% 0.194 149.214);
+  --color-emerald-50: oklch(37.8% 0.077 168.94);
+  --color-emerald-100: oklch(43.2% 0.095 166.913);
+  --color-emerald-200: oklch(43.2% 0.095 166.913);
+  --color-emerald-300: oklch(50.8% 0.118 165.612);
+  --color-emerald-400: oklch(59.6% 0.145 163.225);
+  --color-teal-50: oklch(38.6% 0.063 188.416);
+  --color-teal-100: oklch(43.7% 0.078 188.216);
+  --color-teal-200: oklch(43.7% 0.078 188.216);
+  --color-teal-300: oklch(51.1% 0.096 186.391);
+  --color-teal-400: oklch(60% 0.118 184.704);
+  --color-cyan-50: oklch(39.8% 0.07 227.392);
+  --color-cyan-100: oklch(45% 0.085 224.283);
+  --color-cyan-200: oklch(45% 0.085 224.283);
+  --color-cyan-300: oklch(52% 0.105 223.128);
+  --color-cyan-400: oklch(60.9% 0.126 221.723);
+  --color-sky-50: oklch(39.1% 0.09 240.876);
+  --color-sky-100: oklch(44.3% 0.11 240.79);
+  --color-sky-200: oklch(44.3% 0.11 240.79);
+  --color-sky-300: oklch(50% 0.134 242.749);
+  --color-sky-400: oklch(58.8% 0.158 241.966);
+  --color-blue-50: oklch(37.9% 0.146 265.522);
+  --color-blue-100: oklch(42.4% 0.199 265.638);
+  --color-blue-200: oklch(42.4% 0.199 265.638);
+  --color-blue-300: oklch(48.8% 0.243 264.376);
+  --color-blue-400: oklch(54.6% 0.245 262.881);
+  --color-indigo-50: oklch(35.9% 0.144 278.697);
+  --color-indigo-100: oklch(39.8% 0.195 277.366);
+  --color-indigo-200: oklch(39.8% 0.195 277.366);
+  --color-indigo-300: oklch(45.7% 0.24 277.023);
+  --color-indigo-400: oklch(51.1% 0.262 276.966);
+  --color-violet-50: oklch(38% 0.189 293.745);
+  --color-violet-100: oklch(43.2% 0.232 292.759);
+  --color-violet-200: oklch(43.2% 0.232 292.759);
+  --color-violet-300: oklch(49.1% 0.27 292.581);
+  --color-violet-400: oklch(54.1% 0.281 293.009);
+  --color-purple-50: oklch(38.1% 0.176 304.987);
+  --color-purple-100: oklch(43.8% 0.218 303.724);
+  --color-purple-200: oklch(43.8% 0.218 303.724);
+  --color-purple-300: oklch(49.6% 0.265 301.924);
+  --color-purple-400: oklch(55.8% 0.288 302.321);
+  --color-fuchsia-50: oklch(40.1% 0.17 325.612);
+  --color-fuchsia-100: oklch(45.2% 0.211 324.591);
+  --color-fuchsia-200: oklch(45.2% 0.211 324.591);
+  --color-fuchsia-300: oklch(51.8% 0.253 323.949);
+  --color-fuchsia-400: oklch(59.1% 0.293 322.896);
+  --color-pink-50: oklch(40.8% 0.153 2.432);
+  --color-pink-100: oklch(45.9% 0.187 3.815);
+  --color-pink-200: oklch(45.9% 0.187 3.815);
+  --color-pink-300: oklch(52.5% 0.223 3.958);
+  --color-pink-400: oklch(59.2% 0.249 0.584);
+  --color-rose-50: oklch(41% 0.159 10.272);
+  --color-rose-100: oklch(45.5% 0.188 13.697);
+  --color-rose-200: oklch(45.5% 0.188 13.697);
+  --color-rose-300: oklch(51.4% 0.222 16.935);
+  --color-rose-400: oklch(58.6% 0.253 17.585);
+}
+
+/* Smooth theme switches (not on first paint: the class is set before the stylesheet applies). */
+html.theme-transition, html.theme-transition *, html.theme-transition *::before, html.theme-transition *::after {
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, fill 0.2s ease !important;
 }
 
 /* Custom scrollbars */
@@ -39,32 +203,32 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--sx-scrollbar);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.22);
+  background: var(--sx-scrollbar-hover);
 }
 
 /* Glass & surface elevations */
 .surface-card {
-  background-color: #12151E;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.4);
+  background-color: var(--sx-panel);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 4px 20px -2px var(--sx-shadow);
 }
 
 .surface-elevated {
-  background-color: #171C28;
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  background-color: var(--sx-raised);
+  border: 1px solid var(--border-subtle);
 }
 
 .surface-hover {
   transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .surface-hover:hover {
-  background-color: #1B2130;
-  border-color: rgba(255, 255, 255, 0.14);
+  background-color: var(--sx-raised);
+  border-color: var(--border-strong);
 }
 
 /* Keyframes for subtle live telemetry */
@@ -99,4 +263,62 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .progress-stripes { animation: none; }
+}
+
+
+
+/* Light theme: accent text colours written as hex (pastels made for dark backgrounds) are darkened
+   to at least 4.5:1 on white; dark tinted panels become light tints. Generated from the classes in use. */
+html.light .bg-\[\#0F1D24\] { background-color: #e8f5fb; }
+html.light .bg-\[\#101F18\] { background-color: #eaf8ef; }
+html.light .bg-\[\#140b0e\] { background-color: #fff1f2; }
+html.light .bg-\[\#231E12\] { background-color: #fff7e5; }
+html.light .bg-\[\#241315\] { background-color: #fdeeee; }
+html.light .text-\[\#0aac23\] { color: #118723; }
+html.light .text-\[\#3fcf55\] { color: #228631; }
+html.light .text-\[\#7cc7ff\] { color: #1878c0; }
+html.light .text-\[\#7fd98b\] { color: #268433; }
+html.light .text-\[\#9be3a5\] { color: #258332; }
+html.light .text-\[\#9fd8a6\] { color: #268532; }
+html.light .text-\[\#c4a7ff\] { color: #8756ea; }
+html.light .text-\[\#f18a59\] { color: #c24f18; }
+html.light .text-\[\#f6a57f\] { color: #c44f18; }
+html.light .text-\[\#f8b08d\] { color: #c45118; }
+html.light .text-\[\#fbb315\] { color: #976e13; }
+html.light .text-\[\#fbc94a\] { color: #906c12; }
+html.light .text-\[\#fdd27a\] { color: #986c13; }
+html.light .text-\[\#fde3a1\] { color: #926e12; }
+html.light .text-\[\#fde7b0\] { color: #926d12; }
+html.light .text-\[\#febc2e\] { color: #956c12; }
+html.light .text-\[\#ff6b6b\] { color: #e32020; }
+html.light .text-\[\#ff6b6e\] { color: #e32024; }
+html.light .text-\[\#ff8a85\] { color: #e3251c; }
+html.light .text-\[\#ff8a8b\] { color: #e42123; }
+html.light .text-\[\#ff8f8f\] { color: #e42121; }
+html.light .text-\[\#ff9b9b\] { color: #e42222; }
+html.light .text-\[\#ffb3b0\] { color: #e3261e; }
+html.light .text-\[\#ffb3b3\] { color: #e42121; }
+html.light .text-\[\#ffb3b5\] { color: #e42126; }
+html.light .text-\[\#ffc9c9\] { color: #e42222; }
+html.light .text-\[\#ffd0d0\] { color: #e32020; }
+
+/* Light theme: black tints used as inset panels (code boxes, card footers) become faint ink tints.
+   Overlays (bg-black/55 and darker: modal backdrops, 3D toolbars) stay dark on purpose. */
+html.light .bg-black\/10 { background-color: rgba(15, 23, 42, 0.025); }
+html.light .bg-black\/20 { background-color: rgba(15, 23, 42, 0.035); }
+html.light .bg-black\/25 { background-color: rgba(15, 23, 42, 0.04); }
+html.light .bg-black\/30 { background-color: rgba(15, 23, 42, 0.045); }
+html.light .bg-black\/40 { background-color: rgba(15, 23, 42, 0.05); }
+
+/* AI investigation "agent thinking" mark */
+@keyframes sx-orbit { to { transform: rotate(360deg); } }
+@keyframes sx-breathe { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.06); opacity: 0.85; } }
+@keyframes sx-blink { 0%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
+.sx-orbit { animation: sx-orbit 2.4s linear infinite; }
+.sx-orbit-slow { animation: sx-orbit 14s linear infinite; }
+.sx-orbit-rev { animation: sx-orbit 9s linear infinite reverse; }
+.sx-breathe { animation: sx-breathe 2.6s ease-in-out infinite; }
+.sx-blink { animation: sx-blink 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .sx-orbit, .sx-orbit-slow, .sx-orbit-rev, .sx-breathe, .sx-blink { animation: none; }
 }

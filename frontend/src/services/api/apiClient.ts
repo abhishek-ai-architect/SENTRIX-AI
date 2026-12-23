@@ -1,4 +1,5 @@
 import {
+  InvestigationStreamEvent,
   AgentRun,
   ChatMessage,
   ChatStreamEvent,
@@ -18,6 +19,9 @@ import {
   ThreatSummary,
   WebLogStats,
   WebLogStatus,
+  CampaignStatus,
+  IpIntel,
+  IpSummary,
   WebLogStreamEvent,
   GraphEntityDetail,
   GraphExplorerData,
@@ -189,6 +193,10 @@ class ApiClient {
     return this.request<User>('/auth/me');
   }
 
+  async updatePreferences(prefs: { theme: 'system' | 'light' | 'dark' }): Promise<User> {
+    return this.request<User>('/auth/me/preferences', { method: 'PUT', body: JSON.stringify(prefs) });
+  }
+
   async refreshSession(): Promise<{ access_token: string }> {
     const res = await this.request<{ access_token: string }>('/auth/refresh', { method: 'POST' });
     this.accessToken = res.access_token;
@@ -272,11 +280,22 @@ class ApiClient {
   }
 
   // --- Agent Workflows ---
-  async triggerInvestigation(incidentId: string, modelOverride?: string): Promise<AgentRun> {
+  /** Run the agents on an incident with the model configured in Settings > AI Models. */
+  async triggerInvestigation(incidentId: string): Promise<AgentRun> {
     return this.request<AgentRun>('/agents/investigate', {
       method: 'POST',
-      body: JSON.stringify({ incident_id: incidentId, model_override: modelOverride }),
+      body: JSON.stringify({ incident_id: incidentId }),
     });
+  }
+
+  /** Live investigation: step / thought events while the agents work, then the attack report. */
+  streamInvestigation(incidentId: string, onEvent: (event: InvestigationStreamEvent) => void, signal?: AbortSignal): Promise<void> {
+    return this.streamNdjson<InvestigationStreamEvent>(
+      '/agents/investigate/stream',
+      { method: 'POST', body: JSON.stringify({ incident_id: incidentId }) },
+      onEvent,
+      signal,
+    );
   }
 
   async getAgentRuns(page: number = 1, pageSize: number = 20, status?: string): Promise<PaginatedResult<AgentRun>> {
@@ -497,6 +516,31 @@ class ApiClient {
     );
   }
 
+  /** Download a report as a designed PDF or Excel workbook (saved by the browser). */
+  async downloadReport(reportId: string, format: 'pdf' | 'xlsx'): Promise<void> {
+    const send = () => {
+      const headers = new Headers();
+      if (this.accessToken) headers.set('Authorization', `Bearer ${this.accessToken}`);
+      return fetch(`${this.baseUrl}/reports/${encodeURIComponent(reportId)}/export?format=${format}`, { headers, credentials: 'include' });
+    };
+    let response = await send();
+    if (response.status === 401) {
+      await this.refreshSession();
+      response = await send();
+    }
+    if (!response.ok) throw new ApiError(`Export failed (${response.status})`, response.status, 'ERROR');
+    const blob = await response.blob();
+    const name = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ?? `SENTRIX-${reportId}.${format}`;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   /**
    * Read an NDJSON streaming endpoint, handing each parsed line to `onEvent` as it arrives.
    * Retries once after a token refresh on 401. Resolves when the server closes the stream.
@@ -561,6 +605,20 @@ class ApiClient {
 
   streamWebLogs(onEvent: (event: WebLogStreamEvent) => void, signal?: AbortSignal, backlog = 400): Promise<void> {
     return this.streamNdjson<WebLogStreamEvent>(`/weblogs/stream?backlog=${backlog}`, { method: 'GET' }, onEvent, signal);
+  }
+
+  /** Live attack mode on or off (random learned attacks every few seconds). */
+  setLiveAttacks(running: boolean): Promise<CampaignStatus> {
+    return this.request<CampaignStatus>('/weblogs/campaign', { method: 'POST', body: JSON.stringify({ running }) });
+  }
+
+  getIpIntel(ip: string, hours = 24): Promise<IpIntel> {
+    return this.request<IpIntel>(`/intel/ip/${encodeURIComponent(ip)}?hours=${hours}`);
+  }
+
+  getIpSummaries(ips: string[]): Promise<Record<string, IpSummary | null>> {
+    const q = ips.map((ip) => `ip=${encodeURIComponent(ip)}`).join('&');
+    return this.request<Record<string, IpSummary | null>>(`/intel/ips?${q}`);
   }
 
   getWebLogStatus(): Promise<WebLogStatus> {

@@ -29,7 +29,7 @@ export const TrafficChart: React.FC<{ series: WebLogStats['series'] }> = ({ seri
           const y = HEIGHT - (t / max) * HEIGHT;
           return (
             <g key={t}>
-              <line x1={0} x2={width} y1={y} y2={y} stroke="rgba(255,255,255,0.06)" strokeWidth={1} />
+              <line x1={0} x2={width} y1={y} y2={y} stroke="var(--sx-grid)" strokeWidth={1} />
               <text x={width} y={y - 3} textAnchor="end" className="fill-neutral-500" fontSize={9}>
                 {t}/s
               </text>
@@ -74,7 +74,7 @@ export const TrafficChart: React.FC<{ series: WebLogStats['series'] }> = ({ seri
       </svg>
       {h && hover != null && (
         <div
-          className="pointer-events-none absolute top-0 z-10 rounded-md border border-white/[0.1] bg-[#151924]/95 px-2.5 py-1.5 text-[11px] shadow-lg backdrop-blur"
+          className="pointer-events-none absolute top-0 z-10 rounded-md border border-white/[0.1] bg-panel/95 px-2.5 py-1.5 text-[11px] shadow-lg backdrop-blur"
           style={{ left: `min(calc(${((hover + 0.5) / n) * 100}% + 8px), calc(100% - 140px))` }}
           role="tooltip"
         >

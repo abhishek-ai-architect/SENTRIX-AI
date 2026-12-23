@@ -45,7 +45,7 @@ export const BeatTimeline: React.FC<{ beats: Beat[]; cursor: number; onPick: (in
               title={b.narration}
               className={clsx(
                 'group flex flex-col gap-1 w-[150px] rounded-lg border px-2 py-1.5 text-left transition-colors',
-                current ? 'bg-white/[0.07] border-white/20' : 'bg-[#0E1118] border-white/[0.06] hover:border-white/15',
+                current ? 'bg-white/[0.07] border-white/20' : 'bg-panel-2 border-white/[0.06] hover:border-white/15',
                 !current && !past && 'opacity-70',
               )}
             >

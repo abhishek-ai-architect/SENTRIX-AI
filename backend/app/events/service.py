@@ -81,6 +81,9 @@ class EventService:
         # Run correlation / detection engine
         incident = await DetectionEngine.process_event(db, event)
         if incident:
+            from app.notifications.service import kick_email_dispatch
+
+            await kick_email_dispatch()
             await RealtimePublisher.publish(
                 channel="incidents",
                 message_type="INCIDENT_UPDATED" if incident.event_count > 1 else "INCIDENT_CREATED",

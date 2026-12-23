@@ -42,7 +42,7 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6" role="dialog" aria-modal="true" aria-label={title}>
           {/* Backdrop */}
           <motion.div
             initial={{ opacity: 0 }}
@@ -58,24 +58,26 @@ export const PremiumModal: React.FC<PremiumModalProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             transition={{ type: 'spring', damping: 25, stiffness: 350 }}
-            className={`relative w-full ${widthStyles[maxWidth]} bg-[#151924] border border-white/[0.1] rounded-2xl shadow-2xl shadow-black/80 overflow-hidden z-10`}
+            className={`relative w-full ${widthStyles[maxWidth]} max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)] flex flex-col bg-panel border border-white/[0.1] rounded-2xl shadow-2xl shadow-black/80 overflow-hidden z-10`}
           >
             {(title || description) && (
-              <div className="px-6 py-4 border-b border-white/[0.07] flex items-center justify-between">
-                <div>
+              <div className="shrink-0 px-6 py-4 border-b border-white/[0.07] flex items-center justify-between gap-4">
+                <div className="min-w-0">
                   {title && <h3 className="text-base font-semibold text-white">{title}</h3>}
                   {description && <p className="text-xs text-neutral-400 mt-0.5">{description}</p>}
                 </div>
                 <button
                   type="button"
                   onClick={onClose}
-                  className="p-1 rounded-md text-neutral-400 hover:text-white hover:bg-white/[0.08] transition-colors"
+                  aria-label="Close"
+                  className="shrink-0 p-1 rounded-md text-neutral-400 hover:text-white hover:bg-white/[0.08] transition-colors"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             )}
-            <div className="p-6">{children}</div>
+            {/* the body scrolls; the header (and its close button) always stays in view */}
+            <div className="p-6 overflow-y-auto overscroll-contain min-h-0">{children}</div>
           </motion.div>
         </div>
       )}

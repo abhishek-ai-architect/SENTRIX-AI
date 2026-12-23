@@ -46,7 +46,7 @@ const Field: React.FC<{ label: string; setting: string; hint?: string; error?: s
     {error ? <p className="mt-1 text-[10.5px] text-red-300">{error}</p> : hint ? <p className="mt-1 text-[10.5px] text-neutral-500">{hint}</p> : null}
   </div>
 );
-const inputCls = 'w-full rounded-lg bg-[#0E1118] border border-white/[0.1] px-3 py-2 text-[12.5px] text-neutral-100 placeholder-neutral-600 focus:outline-none focus:border-indigo-500/60';
+const inputCls = 'w-full rounded-lg bg-panel-2 border border-white/[0.1] px-3 py-2 text-[12.5px] text-neutral-100 placeholder-neutral-600 focus:outline-none focus:border-indigo-500/60';
 
 const ResultBanner: React.FC<{ r: EmailTestResult }> = ({ r }) =>
   r.success ? (
@@ -126,7 +126,7 @@ export const EmailSettingsPage: React.FC = () => {
 
   if (!isAdmin) {
     return (
-      <div className="rounded-xl border border-white/[0.08] bg-[#12151E] p-6 text-[12.5px] text-neutral-300 flex gap-3">
+      <div className="rounded-xl border border-white/[0.08] bg-panel p-6 text-[12.5px] text-neutral-300 flex gap-3">
         <ShieldCheck className="w-5 h-5 text-indigo-300" /> Only administrators can view or change email notification settings.
       </div>
     );
@@ -147,7 +147,7 @@ export const EmailSettingsPage: React.FC = () => {
       {result && <ResultBanner r={result} />}
 
       {view?.configured && !editing && (
-        <section className="rounded-xl border border-white/[0.08] bg-[#12151E] p-4" aria-label="Current email settings">
+        <section className="rounded-xl border border-white/[0.08] bg-panel p-4" aria-label="Current email settings">
           <div className="flex items-center gap-2 flex-wrap">
             <span className={clsx('inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium', view.enabled ? 'bg-emerald-500/15 text-emerald-200 border border-emerald-500/30' : 'bg-amber-500/15 text-amber-200 border border-amber-500/30')}>
               {view.enabled ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />} {view.enabled ? 'Alerts on' : 'Alerts paused'}
@@ -164,7 +164,7 @@ export const EmailSettingsPage: React.FC = () => {
               <button type="button" onClick={() => toggle.mutate(!view.enabled)} className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] px-2.5 py-1.5 text-[11.5px] text-neutral-200 hover:text-white">
                 {view.enabled ? <><Pause className="w-3.5 h-3.5" /> Pause alerts</> : <><Play className="w-3.5 h-3.5" /> Resume alerts</>}
               </button>
-              <button type="button" onClick={() => { setForm(fromView(view)); setEditing(true); setResult(null); }} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 px-2.5 py-1.5 text-[11.5px] font-semibold text-white">
+              <button type="button" onClick={() => { setForm(fromView(view)); setEditing(true); setResult(null); }} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 px-2.5 py-1.5 text-[11.5px] font-semibold text-on-accent">
                 <Pencil className="w-3.5 h-3.5" /> Edit
               </button>
               <button type="button" onClick={() => window.confirm('Remove the email settings? Alert emails stop.') && remove.mutate()} className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 px-2.5 py-1.5 text-[11.5px] text-red-300 hover:bg-red-500/10" aria-label="Remove email settings">
@@ -193,7 +193,7 @@ export const EmailSettingsPage: React.FC = () => {
       {editing && (
         <form
           onSubmit={(e) => { e.preventDefault(); setTouched(true); setResult(null); if (valid) saveTest.mutate(); }}
-          className="rounded-xl border border-white/[0.08] bg-[#12151E] p-4 space-y-4"
+          className="rounded-xl border border-white/[0.08] bg-panel p-4 space-y-4"
           aria-label="Email settings form"
         >
           <div className="grid sm:grid-cols-[1fr_200px] gap-3">
@@ -214,7 +214,7 @@ export const EmailSettingsPage: React.FC = () => {
                 onClick={() => set('use_tls', !form.use_tls)}
                 className={clsx('relative w-9 h-5 rounded-full transition-colors', form.use_tls ? 'bg-indigo-600' : 'bg-white/[0.15]')}
               >
-                <span className={clsx('absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform', form.use_tls && 'translate-x-4')} />
+                <span className={clsx('absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-on-accent transition-transform', form.use_tls && 'translate-x-4')} />
               </button>
               <span className="text-[12px] text-neutral-200">{form.use_tls ? 'true' : 'false'}</span>
             </div>
@@ -249,7 +249,7 @@ export const EmailSettingsPage: React.FC = () => {
             </div>
           )}
           <div className="flex items-center gap-2 pt-1">
-            <button type="submit" disabled={saveTest.isPending} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 px-4 py-2 text-[12px] font-semibold text-white disabled:opacity-50">
+            <button type="submit" disabled={saveTest.isPending} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 px-4 py-2 text-[12px] font-semibold text-on-accent disabled:opacity-50">
               {saveTest.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} {saveTest.isPending ? 'Sending test email…' : 'Save & Test'}
             </button>
             {view?.configured && (
@@ -265,7 +265,7 @@ export const EmailSettingsPage: React.FC = () => {
       {view?.configured && <NotificationRulesCard view={view} />}
 
       {view?.configured && (
-        <section className="rounded-xl border border-white/[0.08] bg-[#12151E] p-4" aria-label="Recent alert emails">
+        <section className="rounded-xl border border-white/[0.08] bg-panel p-4" aria-label="Recent alert emails">
           <h4 className="text-[12.5px] font-semibold text-white mb-2">Recent alert emails</h4>
           {deliveries.length === 0 ? (
             <p className="text-[11.5px] text-neutral-500">None yet. Alerts go out within about 20 seconds of a detection that matches the rules above.</p>

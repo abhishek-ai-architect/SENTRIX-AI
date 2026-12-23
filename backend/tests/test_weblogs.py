@@ -120,6 +120,8 @@ async def test_hub_buffers_fans_out_stats_and_throttles_escalation():
     assert not any(r.get("detections") for r in hub.buffer if not r.get("threat"))
     assert len(escalated) == 1
     assert sum(1 for r in hub.buffer if r.get("event_id")) == 1
+    # the one event stands for every flagged line of the burst, so correlation sees all 25
+    assert escalated[0]["aggregated_records"] == 25
 
     stats = hub.stats()
     assert stats["requests"] == 55
@@ -224,3 +226,20 @@ async def test_only_learned_attacks_can_be_simulated():
     assert hub.scenarios["UPSTREAM_OUTAGE"] == 0
     with pytest.raises(ValueError, match="No approved emulation"):
         await hub.burst("UPSTREAM_OUTAGE", 1)
+
+
+@pytest.mark.asyncio
+async def test_records_held_back_by_the_cooldown_are_carried_into_the_next_event():
+    escalated = []
+
+    async def escalator(record, detections):
+        escalated.append(record["aggregated_records"])
+        return f"evt-{len(escalated)}"
+
+    hub = make_hub(12, learned_matcher(SQLI_DOC), escalator)
+    await hub.burst("SQL_INJECTION", 20)
+    await hub.burst("SQL_INJECTION", 20)  # inside the cooldown: held back, not lost
+    assert escalated == [20]
+    hub._last_escalation = {k: v - 60 for k, v in hub._last_escalation.items()}
+    await hub.burst("SQL_INJECTION", 20)
+    assert escalated == [20, 40]

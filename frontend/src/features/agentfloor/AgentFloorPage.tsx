@@ -2,26 +2,27 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
-import { Building2, Camera, Maximize2, Minimize2, Pause, Play, Radio, RotateCcw, SkipForward } from 'lucide-react';
+import { Building2, ChevronRight, Hand, HelpCircle, Maximize2, Minimize2, Pause, Play, Radio, RotateCcw, SkipForward, Video, VideoOff } from 'lucide-react';
 import { api } from '@/services/api/apiClient';
 import { useAuthStore } from '@/stores/authStore';
 import { useNotificationStore } from '@/stores/notificationStore';
+import { useUiStore } from '@/stores/uiStore';
 import type { ThreatPipelineRun } from '@/types';
 import { StopTrainingButton } from '@/features/knowledge/components/StopTrainingButton';
 import type { AgentId } from './agents';
 import type { CameraPreset, FloorSnapshot, OfficeWorld, Story } from './engine/world';
-import { whatsNext } from './handover';
 import type { SocLog } from './soc';
-import { boardThreats, buildStoryboard, deriveBoard } from './storyboard';
+import { boardThreats, buildStoryboard } from './storyboard';
 import { ApprovalReviewModal } from './ui/ApprovalReviewModal';
 import { LiveLogTail } from './ui/LiveLogTail';
-import { SimulatePanel } from './ui/SimulatePanel';
 import { useSocFeed } from './ui/useSocFeed';
 import { useDispatchFeed } from './ui/useDispatchFeed';
-import { AgentRoster } from './ui/AgentRoster';
 import { BeatTimeline } from './ui/BeatTimeline';
+import { DetectedPanel } from './ui/DetectedPanel';
 import { FloorViewport } from './ui/FloorViewport';
-import { NarrationPanel } from './ui/NarrationPanel';
+import { NowCard, nowState } from './ui/NowCard';
+import { PipelineStepper } from './ui/PipelineStepper';
+import { SimulateBar } from './ui/SimulateBar';
 
 const TRIGGER: Record<ThreatPipelineRun['trigger'], string> = { TRAINING: 'Training', REBUILD: 'Rebuild', REWRITE: 'AI rewrite', EDIT: 'Manual edit' };
 
@@ -38,25 +39,17 @@ function runLabel(r: ThreatPipelineRun): string {
   return `${TRIGGER[r.trigger]} · ${r.document_title ?? r.threat_key ?? r.id.slice(0, 8)}`;
 }
 
+const FOLLOW_KEY = 'sentrix_floor_follow_attacks';
+
 const CAMERAS: { key: CameraPreset; label: string }[] = [
   { key: 'overview', label: 'Overview' },
   { key: 'board', label: 'Threat board' },
-  { key: 'library', label: 'Library' },
   { key: 'redteam', label: 'Red team' },
   { key: 'outbox', label: 'Email outbox' },
 ];
 
-/** Close-ups of every monitor and fixture. */
-const VIEWS: { key: CameraPreset; label: string }[] = [
-  { key: 'analyst', label: 'Threat Analyst monitor' },
-  { key: 'detection', label: 'Detection Engineer monitor' },
-  { key: 'engineer', label: 'Emulation Engineer monitor' },
-  { key: 'judge', label: 'Judge monitor' },
-  { key: 'desks', label: 'Back-wall desks' },
-  { key: 'sandbox', label: 'Sandbox racks' },
-  { key: 'approval', label: 'Approval tray' },
-  { key: 'standup', label: 'Meeting table' },
-];
+/** The office backdrop per theme. */
+const BACKDROP = { dark: '#10141f', light: '#E6E9EF' } as const;
 
 /** Agent Floor: the four AI agents of the threat pipeline, at work in a 3D office. */
 export const AgentFloorPage: React.FC = () => {
@@ -116,6 +109,18 @@ export const AgentFloorPage: React.FC = () => {
   const [selected, setSelected] = useState<AgentId | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [camera, setCamera] = useState<CameraPreset>('overview');
+  // the camera follows each simulated attack through the office (remembered in this browser)
+  const [follow, setFollow] = useState(() => localStorage.getItem(FOLLOW_KEY) !== 'off');
+  const followRef = useRef(follow);
+  const toggleFollow = useCallback(() => {
+    setFollow((on) => {
+      const next = !on;
+      followRef.current = next;
+      localStorage.setItem(FOLLOW_KEY, next ? 'on' : 'off');
+      world.current?.setFollowAttacks(next);
+      return next;
+    });
+  }, []);
 
   // the library shelves carry the knowledge documents; the stand-up briefs on what was learned
   const library = useMemo(() => (docs ?? []).map((d) => ({ title: d.title, status: d.status })), [docs]);
@@ -141,6 +146,7 @@ export const AgentFloorPage: React.FC = () => {
 
   const onReady = useCallback((w: OfficeWorld | null) => {
     world.current = w;
+    w?.setFollowAttacks(followRef.current);
     w?.setCatalog(catalogRef.current);
     w?.setLibrary(extrasRef.current.library);
     w?.setSocFacts(extrasRef.current.facts);
@@ -180,8 +186,11 @@ export const AgentFloorPage: React.FC = () => {
     onMutate: ({ key, name }) => {
       world.current?.simulate(key, name);
       world.current?.setSocStreaming(true);
-      world.current?.camera3('redteam');
-      setCamera('redteam');
+      if (!followRef.current) {
+        // not following: just look at the red team
+        world.current?.camera3('redteam');
+        setCamera('redteam');
+      }
     },
     onError: (err: Error, { name }) => addToast({ type: 'error', title: `Could not simulate ${name}`, message: err.message }),
   });
@@ -199,10 +208,6 @@ export const AgentFloorPage: React.FC = () => {
     world.current?.camera3(key);
   }, []);
 
-  const select = useCallback((id: AgentId | null) => {
-    setSelected(id);
-    world.current?.select(id);
-  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setFullscreen(false);
@@ -213,45 +218,37 @@ export const AgentFloorPage: React.FC = () => {
   const mode = snap?.mode ?? (story.running ? 'live' : 'rest');
   const cursor = snap ? (mode === 'rest' ? beats.length - 1 : snap.cursor) : beats.length - 1;
   const beat = beats[Math.max(0, Math.min(cursor, beats.length - 1))] ?? null;
-  const board = snap?.board ?? deriveBoard(beats, beats.length);
-  const runThreatKeys = useMemo(() => {
-    const keys = new Set<string>();
-    for (const b of beats) for (const k of [...(b.data.newThreats ?? []), ...(b.data.knownThreats ?? [])]) keys.add(k);
-    for (const b of beats) if (b.threat) keys.add(b.threat);
-    if (run?.threat_key) keys.add(run.threat_key);
-    return keys;
-  }, [beats, run?.threat_key]);
-  const outcomes = useMemo(() => catalog.filter((t) => runThreatKeys.has(t.key)), [catalog, runThreatKeys]);
-  const lead = mode !== 'rest' ? (beat?.agent ?? null) : null;
-  const next = useMemo(() => (mode !== 'rest' ? whatsNext(beat, story.running) : null), [mode, beat, story.running]);
+  const ready = catalog.filter((t) => t.status === 'ready').length;
+  const now = nowState({ soc: snap?.soc ?? null, beat: beats.length ? beat : null, mode, running: story.running, waitingForDoc, pending: pendingApproval, ready });
   const stoppable = run?.status === 'RUNNING' && run.trigger === 'TRAINING' && !!run.document_id && (role === 'admin' || role === 'analyst');
-  const approvalLink = run ? `/knowledge/detections?tab=threats${run.threat_key ? `&threat=${encodeURIComponent(run.threat_key)}` : '&filter=pending'}` : null;
+
+  // the office backdrop follows the light / dark theme
+  const resolvedTheme = useUiStore((st) => st.resolvedTheme);
+  useEffect(() => {
+    world.current?.setBackground(BACKDROP[resolvedTheme]);
+  }, [resolvedTheme, snap === null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className={clsx('flex flex-col gap-3', fullscreen ? 'fixed inset-0 z-50 p-4 bg-[#0B0D12]' : 'min-h-[calc(100vh-7.5rem)]')}>
+    <div className={clsx('flex flex-col gap-5', fullscreen ? 'fixed inset-0 z-50 p-5 bg-canvas overflow-y-auto' : 'min-h-[calc(100vh-7.5rem)]')}>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <Building2 className="w-5 h-5 text-indigo-400" aria-hidden />
             <h2 className="text-lg font-bold text-white">Agent Floor</h2>
-            <span
-              className={clsx(
-                'px-1.5 py-0.5 rounded border text-[10px] font-mono uppercase',
-                mode === 'live' ? 'text-[#ff8a85] border-[#ff5f57]/40 bg-[#ff5f57]/10' : mode === 'replay' ? 'text-sky-300 border-sky-500/30 bg-sky-500/10' : 'text-neutral-400 border-white/10',
-              )}
-            >
-              {mode === 'live' ? '● Live' : mode === 'replay' ? 'Replay' : 'End state'}
-            </span>
-            {snap && snap.effectiveSpeed > snap.speed && <span className="text-[10px] font-mono text-neutral-500">catching up ×{snap.effectiveSpeed.toFixed(1)}</span>}
+            {mode !== 'rest' && (
+              <span className={clsx('px-2 py-0.5 rounded-full text-[11px] font-semibold', mode === 'live' ? 'text-red-300 bg-red-500/10' : 'text-sky-300 bg-sky-500/10')}>
+                {mode === 'live' ? '● Live' : 'Replay'}
+              </span>
+            )}
           </div>
-          <p className="text-xs text-neutral-400 mt-0.5">Your AI security team, live: they act out every training step, monitor the live logs, and catch the threats you simulate.</p>
+          <p className="text-[13px] text-neutral-400 mt-1">Your AI security team learns threats from documents, then catches them in live traffic.</p>
         </div>
         <div className="flex items-center gap-2">
           {stoppable && run?.document_id && <StopTrainingButton documentId={run.document_id} title={run.document_title ?? 'this document'} size="md" />}
           <button
             type="button"
             onClick={() => setFullscreen((f) => !f)}
-            className="p-2 rounded-lg text-neutral-400 hover:text-white bg-[#12151E] border border-white/[0.06]"
+            className="p-2 rounded-lg text-neutral-400 hover:text-white bg-panel border border-white/[0.07]"
             aria-label={fullscreen ? 'Exit full screen' : 'Full screen'}
           >
             {fullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
@@ -259,106 +256,130 @@ export const AgentFloorPage: React.FC = () => {
         </div>
       </header>
 
-      <AgentRoster agents={snap?.agents ?? null} lead={lead} selected={selected} onSelect={select} />
+      <PipelineStepper run={run} />
 
-      <div className={clsx('grid gap-3 min-h-0', fullscreen ? 'flex-1 grid-cols-[1fr_320px]' : 'grid-cols-1 lg:grid-cols-[1fr_300px]')}>
-        <div className={clsx('relative rounded-2xl overflow-hidden border border-white/[0.06] bg-[#10141f]', fullscreen ? 'min-h-0' : 'h-[600px]')}>
+      <div className="grid gap-5 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="relative rounded-2xl overflow-hidden border border-white/[0.07] bg-sunken h-[540px]">
           <FloorViewport story={story} onSnapshot={setSnap} onSelect={setSelected} onReady={onReady} />
-          {/* playback controls */}
-          <div className="absolute left-3 bottom-3 flex items-center gap-1 rounded-xl bg-black/55 backdrop-blur px-1.5 py-1 border border-white/10" role="toolbar" aria-label="Playback">
-            <button type="button" className="p-1.5 rounded-lg text-neutral-200 hover:bg-white/10" onClick={() => world.current?.setPaused(!snap?.paused)} aria-label={snap?.paused ? 'Resume' : 'Pause'}>
-              {snap?.paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
-            </button>
-            <button type="button" className="p-1.5 rounded-lg text-neutral-200 hover:bg-white/10 disabled:opacity-40" disabled={beats.length === 0} onClick={() => world.current?.replay(0)} aria-label="Replay from the start">
-              <RotateCcw className="w-4 h-4" />
-            </button>
-            <button type="button" className="p-1.5 rounded-lg text-neutral-200 hover:bg-white/10 disabled:opacity-40" disabled={beats.length === 0} onClick={() => world.current?.goLive()} aria-label={story.running ? 'Jump to live' : 'Skip to the end'}>
-              {story.running ? <Radio className="w-4 h-4" /> : <SkipForward className="w-4 h-4" />}
-            </button>
-            <span className="w-px h-5 bg-white/10 mx-0.5" />
-            {[1, 2, 4].map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => world.current?.setSpeed(s)}
-                aria-pressed={snap?.speed === s}
-                className={clsx('px-1.5 py-0.5 rounded-md text-[11px] font-mono', snap?.speed === s ? 'bg-white/15 text-white' : 'text-neutral-400 hover:text-white')}
-              >
-                {s}×
-              </button>
-            ))}
-          </div>
-          <div className="absolute right-3 top-3 flex items-center gap-1 rounded-xl bg-black/55 backdrop-blur px-1.5 py-1 border border-white/10" role="toolbar" aria-label="Camera">
-            <Camera className="w-3.5 h-3.5 text-neutral-400 mx-1" aria-hidden />
+          <div className="absolute left-3 top-3 flex items-center gap-1 rounded-xl bg-black/55 backdrop-blur px-1.5 py-1" role="toolbar" aria-label="Camera">
             {CAMERAS.map((c) => (
               <button
                 key={c.key}
                 type="button"
                 onClick={() => flyTo(c.key)}
                 aria-pressed={camera === c.key && !selected}
-                className={clsx('px-2 py-0.5 rounded-md text-[11px]', camera === c.key && !selected ? 'bg-white/15 text-white' : 'text-neutral-400 hover:text-white')}
+                className={clsx('px-2.5 py-1 rounded-lg text-[12px]', camera === c.key && !selected ? 'bg-on-accent/20 text-on-accent' : 'text-on-accent/70 hover:text-on-accent')}
               >
                 {c.label}
               </button>
             ))}
-            <label className="sr-only" htmlFor="floor-view">Close-up</label>
-            <select
-              id="floor-view"
-              value={VIEWS.some((v) => v.key === camera) && !selected ? camera : ''}
-              onChange={(e) => e.target.value && flyTo(e.target.value as CameraPreset)}
-              className="rounded-md bg-transparent text-[11px] text-neutral-300 hover:text-white px-1 py-0.5 border border-white/10"
+            <span className="w-px h-5 bg-on-accent/20 mx-0.5" aria-hidden />
+            <button
+              type="button"
+              onClick={toggleFollow}
+              aria-pressed={follow}
+              title={follow ? 'The camera follows each simulated attack, from the hacker to the alert email. Click to stop.' : 'Click to let the camera follow each simulated attack'}
+              className={clsx('inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px]', follow ? 'bg-red-500/80 text-on-accent' : 'text-on-accent/70 hover:text-on-accent')}
             >
-              <option value="" className="bg-[#12151E]">Monitors…</option>
-              {VIEWS.map((v) => (
-                <option key={v.key} value={v.key} className="bg-[#12151E]">{v.label}</option>
-              ))}
-            </select>
+              {follow ? <Video className="w-3.5 h-3.5" aria-hidden /> : <VideoOff className="w-3.5 h-3.5" aria-hidden />}
+              Follow attacks
+            </button>
           </div>
-          <p className="absolute right-3 bottom-3 max-w-[60%] text-right text-[10px] text-neutral-400 bg-black/45 rounded-md px-2 py-1">
-            Drag: orbit · Right-drag: move · Scroll: zoom to cursor · WASD: walk · Q/E: turn · Double-click floor: go there
-          </p>
-          {waitingForDoc && (
-            <div className="absolute inset-x-0 top-14 mx-auto w-fit rounded-xl bg-black/65 backdrop-blur border border-white/10 px-4 py-2.5 text-[12px] text-neutral-200 flex items-center gap-2" role="status">
-              <span className="w-2 h-2 rounded-full bg-[#ff5f57] animate-pulse" aria-hidden />
-              Waiting for a training worker to pick up the document. The agents start as soon as it does.
+          {snap?.cinema && (
+            <div className="absolute inset-x-0 bottom-14 z-30 flex justify-center px-4 pointer-events-none">
+              <div role="status" aria-label="Attack walkthrough" className="pointer-events-auto flex items-center gap-3 max-w-[92%] rounded-2xl bg-black/65 backdrop-blur px-4 py-2.5 shadow-2xl">
+                <span className="relative flex w-2.5 h-2.5 shrink-0" aria-hidden>
+                  <span className="absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-60 animate-ping" />
+                  <span className="relative inline-flex w-2.5 h-2.5 rounded-full bg-red-500" />
+                </span>
+                <span className="text-[11px] font-semibold tabular-nums text-on-accent/60 shrink-0">
+                  {snap.cinema.index} / {snap.cinema.total}
+                </span>
+                <span className="text-[13px] font-medium text-on-accent">{snap.cinema.caption}</span>
+                <button
+                  type="button"
+                  onClick={() => world.current?.stopCinema()}
+                  className="ml-1 inline-flex items-center gap-1 rounded-lg border border-on-accent/25 px-2 py-1 text-[11.5px] text-on-accent/90 hover:bg-on-accent/10 shrink-0"
+                  title="Stop following this attack and move the camera yourself"
+                >
+                  <Hand className="w-3.5 h-3.5" aria-hidden /> Take control
+                </button>
+              </div>
+            </div>
+          )}
+          <span
+            className="absolute right-3 top-3 grid place-items-center w-8 h-8 rounded-xl bg-black/55 backdrop-blur text-on-accent/80"
+            title="Drag to orbit · right-drag to move · scroll to zoom · WASD to walk · double-click the floor to go there · click an agent to follow"
+            aria-label="3D controls help"
+            role="img"
+          >
+            <HelpCircle className="w-4 h-4" aria-hidden />
+          </span>
+          {beats.length > 0 && (
+            <div className="absolute left-3 bottom-3 flex items-center gap-1 rounded-xl bg-black/55 backdrop-blur px-1.5 py-1" role="toolbar" aria-label="Playback">
+              <button type="button" className="p-1.5 rounded-lg text-on-accent/90 hover:bg-on-accent/10" onClick={() => world.current?.setPaused(!snap?.paused)} aria-label={snap?.paused ? 'Resume' : 'Pause'}>
+                {snap?.paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+              </button>
+              <button type="button" className="p-1.5 rounded-lg text-on-accent/90 hover:bg-on-accent/10" onClick={() => world.current?.replay(0)} aria-label="Replay the last training">
+                <RotateCcw className="w-4 h-4" />
+              </button>
+              <button type="button" className="p-1.5 rounded-lg text-on-accent/90 hover:bg-on-accent/10" onClick={() => world.current?.goLive()} aria-label={story.running ? 'Jump to live' : 'Skip to the end'}>
+                {story.running ? <Radio className="w-4 h-4" /> : <SkipForward className="w-4 h-4" />}
+              </button>
+              <span className="w-px h-5 bg-on-accent/20 mx-0.5" />
+              {[1, 2, 4].map((sp) => (
+                <button
+                  key={sp}
+                  type="button"
+                  onClick={() => world.current?.setSpeed(sp)}
+                  aria-pressed={snap?.speed === sp}
+                  className={clsx('px-1.5 py-0.5 rounded-md text-[11px] font-mono', snap?.speed === sp ? 'bg-on-accent/20 text-on-accent' : 'text-on-accent/70 hover:text-on-accent')}
+                >
+                  {sp}×
+                </button>
+              ))}
             </div>
           )}
         </div>
-        <aside className={clsx('min-h-0', fullscreen ? '' : 'lg:h-[600px]')}>
-          <NarrationPanel
-            beat={beats.length ? beat : null}
-            board={board}
-            ended={mode === 'rest' && !story.running}
-            approvalLink={approvalLink}
-            outcomes={outcomes}
-            agents={snap?.agents ?? null}
-            lead={lead}
-            next={next}
-            soc={snap?.soc ?? null}
-            onReview={setReviewKey}
-            onSimulate={launch}
-          />
+        <aside className="flex flex-col gap-5 min-h-0 lg:h-[540px]">
+          <NowCard now={now} onReview={pendingApproval[0] ? () => setReviewKey(pendingApproval[0].key) : undefined} />
+          <DetectedPanel />
         </aside>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 items-start">
-        <SimulatePanel
-          status={feed.status}
-          onStatus={feed.setStatus}
-          activeKey={snap?.soc.attack?.key ?? null}
-          launching={simulate.isPending ? (simulate.variables?.key ?? null) : null}
-          onLaunch={launch}
-          pending={pendingApproval}
-          onReview={setReviewKey}
-        />
-        <LiveLogTail logs={feed.logs} streaming={feed.streaming} />
-      </div>
+      <SimulateBar
+        onLaunch={launch}
+        launching={simulate.isPending ? (simulate.variables?.key ?? null) : null}
+        activeKey={snap?.soc.attack?.key ?? null}
+        status={feed.status}
+        onStatus={feed.setStatus}
+      />
+
+      <details className="group rounded-2xl border border-white/[0.07] bg-panel">
+        <summary className="flex items-center gap-2 cursor-pointer list-none px-5 py-3.5 text-[13px] font-semibold text-white">
+          <ChevronRight className="w-4 h-4 text-neutral-500 transition-transform group-open:rotate-90" aria-hidden />
+          Live logs
+          <span className="text-[12px] font-normal text-neutral-500">{feed.streaming ? 'traffic flowing' : 'idle'}</span>
+        </summary>
+        <div className="px-5 pb-5">
+          <LiveLogTail logs={feed.logs} streaming={feed.streaming} />
+        </div>
+      </details>
+
+      {beats.length > 0 && (
+        <details className="group rounded-2xl border border-white/[0.07] bg-panel">
+          <summary className="flex items-center gap-2 cursor-pointer list-none px-5 py-3.5 text-[13px] font-semibold text-white">
+            <ChevronRight className="w-4 h-4 text-neutral-500 transition-transform group-open:rotate-90" aria-hidden />
+            Every training step
+            <span className="text-[12px] font-normal text-neutral-500">{beats.length} steps · click one to replay it</span>
+          </summary>
+          <div className="px-3 pb-3">
+            <BeatTimeline beats={beats} cursor={mode === 'rest' ? beats.length : cursor} onPick={(i) => world.current?.replay(i)} />
+          </div>
+        </details>
+      )}
 
       <ApprovalReviewModal threatId={reviewId} onClose={() => setReviewKey(null)} onSimulate={launch} />
-
-      <section aria-label="Timeline" className="rounded-xl border border-white/[0.06] bg-[#0B0E15] p-2">
-        <BeatTimeline beats={beats} cursor={mode === 'rest' ? beats.length : cursor} onPick={(i) => world.current?.replay(i)} />
-      </section>
     </div>
   );
 };

@@ -1,5 +1,6 @@
 import React from 'react';
 import ReactECharts from 'echarts-for-react';
+import { useChartTheme } from '@/lib/chartTheme';
 
 interface AttackCategoryChartProps {
   categories?: Record<string, number>;
@@ -14,14 +15,15 @@ export const AttackCategoryChart: React.FC<AttackCategoryChartProps> = ({ catego
     ? Object.values(categories)
     : [14, 9, 6, 4, 3];
 
+  const c = useChartTheme();
   const option = {
     backgroundColor: 'transparent',
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
-      backgroundColor: '#151924',
-      borderColor: 'rgba(255,255,255,0.1)',
-      textStyle: { color: '#E5E7EB', fontSize: 12 },
+      backgroundColor: c.tooltipBg,
+      borderColor: c.tooltipBorder,
+      textStyle: { color: c.text, fontSize: 12 },
     },
     grid: {
       top: 10,
@@ -32,14 +34,14 @@ export const AttackCategoryChart: React.FC<AttackCategoryChartProps> = ({ catego
     },
     xAxis: {
       type: 'value',
-      splitLine: { lineStyle: { color: 'rgba(255,255,255,0.05)', type: 'dashed' } },
-      axisLabel: { color: '#9CA3AF', fontSize: 11 },
+      splitLine: { lineStyle: { color: c.grid, type: 'dashed' } },
+      axisLabel: { color: c.axis, fontSize: 11 },
     },
     yAxis: {
       type: 'category',
       data: catNames,
-      axisLine: { lineStyle: { color: 'rgba(255,255,255,0.1)' } },
-      axisLabel: { color: '#D1D5DB', fontSize: 11 },
+      axisLine: { lineStyle: { color: c.line } },
+      axisLabel: { color: c.axisStrong, fontSize: 11 },
     },
     series: [
       {
@@ -55,6 +57,6 @@ export const AttackCategoryChart: React.FC<AttackCategoryChartProps> = ({ catego
     ],
   };
 
-  return <ReactECharts option={option} style={{ height: '220px', width: '100%' }} />;
+  return <ReactECharts key={c.mode} option={option} style={{ height: '220px', width: '100%' }} />;
 };
 

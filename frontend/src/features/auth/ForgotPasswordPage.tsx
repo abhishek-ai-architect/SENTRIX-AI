@@ -15,7 +15,7 @@ export const ForgotPasswordPage: React.FC = () => {
   };
 
   return (
-    <div className="bg-[#12151E] border border-white/[0.08] rounded-2xl p-7 shadow-2xl backdrop-blur-xl">
+    <div className="bg-panel border border-white/[0.08] rounded-2xl p-7 shadow-2xl backdrop-blur-xl">
       <div className="mb-6">
         <h2 className="text-lg font-semibold text-white">Password Recovery</h2>
         <p className="text-xs text-neutral-400 mt-1">
@@ -52,7 +52,7 @@ export const ForgotPasswordPage: React.FC = () => {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="analyst@sentrix.local"
-                className="w-full bg-[#181D29] border border-white/[0.08] rounded-lg pl-9 pr-3 py-2 text-sm text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/40"
+                className="w-full bg-raised border border-white/[0.08] rounded-lg pl-9 pr-3 py-2 text-sm text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/40"
               />
             </div>
           </div>

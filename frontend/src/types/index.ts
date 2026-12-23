@@ -24,6 +24,8 @@ export interface User {
   role: 'admin' | 'analyst' | 'auditor';
   is_active: boolean;
   require_password_change: boolean;
+  /** Colour theme saved on the account: follow the OS ("system"), or light / dark. */
+  theme?: 'system' | 'light' | 'dark';
   created_at: string;
 }
 
@@ -585,6 +587,8 @@ export interface EmailDelivery {
 }
 
 export interface DashboardMetrics {
+  /** Security events ingested per hour, last 24 h, oldest first. */
+  event_timeline?: Array<{ timestamp: string; count: number }>;
   total_events: number;
   active_incidents: number;
   critical_incidents: number;
@@ -888,6 +892,79 @@ export interface WebLogStatus {
   total_records: number;
   escalated_events: number;
   subscribers: number;
+  /** Live attack mode: a random learned attack every few seconds. */
+  campaign?: CampaignStatus;
+}
+
+export interface CampaignAttack {
+  key: string;
+  name: string;
+  records: number;
+  source_ips: string[];
+  at: string;
+}
+
+export interface CampaignStatus {
+  running: boolean;
+  started_at: string | null;
+  launched: number;
+  last: CampaignAttack | null;
+  next_at: string | null;
+  min_gap_seconds: number;
+  max_gap_seconds: number;
+  /** Learned attacks the mode can launch. */
+  attacks: number;
+}
+
+/** Location, network and reputation of an address. Lab addresses carry a simulated profile. */
+export interface IpGeo {
+  ip: string;
+  valid: boolean;
+  version?: number;
+  scope: 'lab' | 'internal' | 'public' | 'invalid';
+  simulated: boolean;
+  note?: string;
+  country?: string | null;
+  country_code?: string | null;
+  region?: string | null;
+  city?: string | null;
+  latitude?: number;
+  longitude?: number;
+  timezone?: string;
+  asn?: string;
+  org?: string | null;
+  network?: string;
+  reputation?: { score: number; verdict: string; tags: string[] } | null;
+}
+
+export interface IpSummary {
+  country: string | null;
+  country_code: string | null;
+  city: string | null;
+  org: string | null;
+  verdict: string | null;
+  simulated: boolean;
+  scope: string;
+}
+
+export interface IpIntel {
+  ip: string;
+  window_hours: number;
+  geo: IpGeo;
+  activity: {
+    events: number;
+    requests: number;
+    first_seen: string | null;
+    last_seen: string | null;
+    signatures: { value: string; count: number }[];
+    paths: { value: string; count: number }[];
+    user_agents: { value: string; count: number }[];
+    status_codes: { value: string; count: number }[];
+    methods: { value: string; count: number }[];
+    targets: { value: string; count: number }[];
+    samples: { at: string; method: string | null; host: string | null; path: string; query: string; status: number | null; user_agent: string | null; detail: string | null }[];
+  };
+  incidents: { id: string; title: string; severity: string; status: string; mitre_technique: string | null; event_count: number; created_at: string; updated_at: string }[];
 }
 
 export interface WebLogScenario {
@@ -932,7 +1009,8 @@ export type WebLogStreamEvent =
   | { type: 'snapshot'; records: WebLogRecord[]; status: WebLogStatus }
   | { type: 'batch'; records: WebLogRecord[] }
   | { type: 'ping'; status: WebLogStatus }
-  | { type: 'cleared' };
+  | { type: 'cleared' }
+  | { type: 'campaign'; attack: CampaignAttack; campaign: CampaignStatus };
 
 // --- Threat-pattern learning ---------------------------------------------------------------
 export type PatternKind = 'SIGNATURE' | 'IOC' | 'THRESHOLD' | 'WATCH';
@@ -1265,4 +1343,73 @@ export type ChatStreamEvent =
   | { type: 'delta'; text: string }
   | { type: 'blocks'; blocks: AssistantBlock[] }
   | { type: 'done'; message: ChatMessage }
+  | { type: 'error'; message: string };
+
+// --- Live AI investigation (POST /agents/investigate/stream) ---
+export interface InvestigationStepInfo {
+  id: string;
+  title: string;
+}
+
+export interface ReportResponseStep {
+  step?: number;
+  action?: string;
+  target?: string;
+  description?: string;
+  risk_level?: string;
+  requires_human_approval?: boolean;
+}
+
+export interface InvestigationReport {
+  incident_id: string;
+  title: string;
+  severity: string;
+  category?: string | null;
+  mitre_technique?: string | null;
+  generated_at: string;
+  model: string;
+  /** "ai" when the configured model wrote the prose, "heuristic" for the offline engine. */
+  engine: 'ai' | 'heuristic';
+  executive_summary: string;
+  attack_narrative: string;
+  impact: string;
+  root_cause: string;
+  recommendations: string[];
+  confidence: number;
+  attacker: {
+    attacker_ip?: string | null;
+    other_ips?: string[];
+    target?: string | null;
+    geo?: IpGeo | null;
+    events: number;
+    records: number;
+    first_seen?: string | null;
+    last_seen?: string | null;
+    duration_seconds?: number;
+    user_agents?: string[];
+  };
+  top_paths: { path: string; count: number }[];
+  samples: { time?: string | null; method?: string | null; path: string; status?: number | null; detail?: string | null }[];
+  timeline: { time?: string | null; what: string; severity?: string }[];
+  indicators: { type: string; value: string; note?: string }[];
+  learned_detections: { name: string; kind?: string; confidence?: number; matched?: string; events: number }[];
+  hypotheses: { rank?: number; title: string; confidence?: number; supporting_evidence?: string[]; contradictory_evidence?: string[] }[];
+  gaps: string[];
+  investigation_notes?: string | null;
+  citations: { title?: string; document_id?: string }[];
+  response: {
+    containment_steps: ReportResponseStep[];
+    eradication_steps: ReportResponseStep[];
+    recovery_steps: ReportResponseStep[];
+    overall_impact_assessment?: string | null;
+    requires_human_approval: boolean;
+  };
+}
+
+export type InvestigationStreamEvent =
+  | { type: 'start'; run_id: string; model: string; steps: InvestigationStepInfo[]; incident: { id: string; title: string; severity: string } }
+  | { type: 'step'; id: string; status: 'active' | 'done'; detail?: string }
+  | { type: 'thought'; step: string; text: string }
+  | { type: 'report'; report: InvestigationReport; run_id: string; duration_ms: number }
+  | { type: 'done'; run_id: string }
   | { type: 'error'; message: string };

@@ -1,16 +1,20 @@
+import json
+import logging
 from typing import Optional
 from fastapi import APIRouter, Depends, Query, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.schemas import AgentRunResponse, PaginatedAgentRunsResponse, TriggerInvestigationRequest
 from app.agents.service import AgentService
 from app.auth.dependencies import get_current_user
-from app.core.database import get_db
+from app.core.database import AsyncSessionLocal, get_db
 from app.core.exceptions import NotFoundException
 from app.models.agent_run import AgentRun
 from app.models.user import User
 
 router = APIRouter(tags=["Agent Workflows & LangGraph"])
+logger = logging.getLogger(__name__)
 
 
 @router.delete("/agents/runs", response_model=dict)
@@ -39,6 +43,32 @@ async def trigger_investigation(
         model_override=payload.model_override
     )
     return AgentRunResponse.model_validate(run)
+
+
+@router.post("/agents/investigate/stream")
+async def stream_investigation(
+    payload: TriggerInvestigationRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Run the multi-agent investigation live, as NDJSON: start, step*, thought*, report, done (or error).
+    Uses the model configured in Settings > AI Models (any model_override is ignored)."""
+    from app.agents.live import investigate_stream
+    from app.incidents.service import IncidentService
+
+    await IncidentService.get_incident(db, payload.incident_id)  # 404 before the stream starts
+
+    async def events():
+        async with AsyncSessionLocal() as session:  # the stream outlives the request's session
+            try:
+                async for event in investigate_stream(session, payload.incident_id):
+                    yield json.dumps(event, default=str) + "\n"
+            except Exception as exc:
+                logger.exception("Investigation stream failed")
+                yield json.dumps({"type": "error", "message": f"The investigation could not start ({exc.__class__.__name__})"}) + "\n"
+
+    return StreamingResponse(events(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @router.get("/agents/runs", response_model=PaginatedAgentRunsResponse)

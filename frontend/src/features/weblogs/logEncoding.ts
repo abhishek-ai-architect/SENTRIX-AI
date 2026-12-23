@@ -46,7 +46,7 @@ export const LEVEL_META: Record<
   CRITICAL: {
     color: STATUS_COLORS.critical,
     label: 'Critical',
-    badge: 'text-white bg-[#dc3c3d] border-[#dc3c3d]',
+    badge: 'text-on-accent bg-[#dc3c3d] border-[#dc3c3d]',
     row: 'border-l-[#dc3c3d] bg-[#dc3c3d]/[0.10]',
   },
 };

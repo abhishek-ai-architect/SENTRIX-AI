@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { Breadcrumbs } from '@/components/navigation/Breadcrumbs';
 import { LiveIndicator } from '@/components/ui/LiveIndicator';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { useAuthStore } from '@/stores/authStore';
 import { useLiveStreamStore } from '@/stores/liveStreamStore';
 import { useUiStore } from '@/stores/uiStore';
@@ -20,7 +21,7 @@ export const Header: React.FC = () => {
   const [dropdownOpen, setDropdownOpen] = useState(false);
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-white/[0.07] bg-[#0C0E14]/90 px-6 backdrop-blur-md">
+    <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-white/[0.07] bg-sunken/90 px-6 backdrop-blur-md">
       {/* Left: Mobile Toggle & Breadcrumbs */}
       <div className="flex items-center gap-4">
         <button
@@ -46,6 +47,8 @@ export const Header: React.FC = () => {
           <LiveIndicator state={connectionState} />
         </div>
 
+        <ThemeToggle />
+
         {/* Notification Bell */}
         <button
           className="relative p-1.5 text-neutral-400 hover:text-white hover:bg-white/[0.06] rounded-lg transition-colors"
@@ -61,7 +64,7 @@ export const Header: React.FC = () => {
             onClick={() => setDropdownOpen(!dropdownOpen)}
             className="flex items-center gap-2.5 p-1 rounded-lg hover:bg-white/[0.06] transition-colors focus:outline-none"
           >
-            <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-indigo-600 to-indigo-400 flex items-center justify-center text-white text-xs font-semibold shadow-inner">
+            <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-indigo-600 to-indigo-400 flex items-center justify-center text-on-accent text-xs font-semibold shadow-inner">
               {user?.username?.charAt(0).toUpperCase() || 'A'}
             </div>
             <div className="hidden md:block text-left">
@@ -78,7 +81,7 @@ export const Header: React.FC = () => {
           {/* User Dropdown */}
           {dropdownOpen && (
             <div
-              className="absolute right-0 mt-2 w-52 rounded-xl bg-[#151924] border border-white/[0.09] shadow-2xl py-1.5 z-50 text-xs"
+              className="absolute right-0 mt-2 w-52 rounded-xl bg-panel border border-white/[0.09] shadow-2xl py-1.5 z-50 text-xs"
               onClick={() => setDropdownOpen(false)}
             >
               <div className="px-3.5 py-2 border-b border-white/[0.06] mb-1">

@@ -58,6 +58,46 @@ async def get_report_detail(
     return ReportResponse.model_validate(report)
 
 
+async def latest_ai_report(db: AsyncSession, incident_id: Optional[str]) -> Optional[dict]:
+    """The report of the incident's latest live AI investigation, if one was run."""
+    if not incident_id:
+        return None
+    from sqlalchemy import select
+    from app.models.agent_run import AgentRun
+
+    runs = (await db.execute(
+        select(AgentRun).where(AgentRun.incident_id == incident_id, AgentRun.status == "COMPLETED")
+        .order_by(AgentRun.created_at.desc()).limit(10)
+    )).scalars().all()
+    for run in runs:
+        report = (run.output_state or {}).get("report")
+        if isinstance(report, dict):
+            return report
+    return None
+
+
+@router.get("/reports/{report_id}/export")
+async def export_report(
+    report_id: str,
+    format: str = Query("pdf", pattern="^(pdf|xlsx)$"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Download the report as a designed PDF or Excel workbook (with the AI investigation, when there is one)."""
+    import asyncio
+    from fastapi.responses import Response
+    from app.reports.export import to_pdf, to_xlsx
+
+    report = await ReportService.get_report(db, report_id)
+    ai = await latest_ai_report(db, report.incident_id)
+    render = to_pdf if format == "pdf" else to_xlsx
+    body = await asyncio.to_thread(render, report, ai)
+    media = "application/pdf" if format == "pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in report.id)
+    return Response(body, media_type=media,
+                    headers={"Content-Disposition": f'attachment; filename="SENTRIX-{safe}.{format}"', "Cache-Control": "no-store"})
+
+
 @router.post("/reports/generate", response_model=ReportResponse)
 async def generate_incident_report(
     payload: GenerateReportRequest,

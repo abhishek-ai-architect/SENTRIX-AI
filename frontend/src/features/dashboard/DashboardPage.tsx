@@ -1,4 +1,5 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import { clsx } from 'clsx';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
@@ -8,6 +9,8 @@ import {
   ArrowRight,
   Bot,
   Flame,
+  Pause,
+  Play,
   Radio,
   RefreshCw,
   Shield,
@@ -30,18 +33,49 @@ import { api } from '@/services/api/apiClient';
 import { wsManager } from '@/services/websocket/websocketManager';
 import { useLiveStreamStore } from '@/stores/liveStreamStore';
 
+const REFRESH_MS = 5000;
+const AUTO_KEY = 'sentrix_dashboard_auto_refresh';
+
+/** "just now", "12 s ago", "3 min ago" */
+export function agoLabel(updatedAt: number, now: number): string {
+  if (!updatedAt) return 'not loaded yet';
+  const s = Math.max(0, Math.floor((now - updatedAt) / 1000));
+  if (s < 2) return 'just now';
+  if (s < 60) return `${s} s ago`;
+  const m = Math.floor(s / 60);
+  return m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ago`;
+}
+
 export const DashboardPage: React.FC = () => {
   const { connectionState, recentEvents } = useLiveStreamStore();
+  const [auto, setAuto] = useState(() => localStorage.getItem(AUTO_KEY) !== 'off');
+  const [now, setNow] = useState(() => Date.now());
 
   const {
     data: metrics,
     isLoading,
+    isFetching,
+    isError,
+    dataUpdatedAt,
     refetch,
   } = useQuery({
     queryKey: ['dashboardMetrics'],
     queryFn: () => api.getDashboardMetrics(),
-    refetchInterval: 15000,
+    refetchInterval: auto ? REFRESH_MS : false,
+    refetchIntervalInBackground: false,
   });
+
+  // tick the "updated … ago" label every second
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  const toggleAuto = () =>
+    setAuto((on) => {
+      localStorage.setItem(AUTO_KEY, on ? 'off' : 'on');
+      return !on;
+    });
 
   // When WebSocket notifies incident or event updates, refresh metrics
   useEffect(() => {
@@ -58,31 +92,64 @@ export const DashboardPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Top Disclaimer Banner */}
-      <div className="p-3.5 rounded-xl border border-indigo-500/30 bg-indigo-950/20 flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex items-center gap-2.5 text-indigo-300">
-          <Shield className="w-4 h-4 text-indigo-400 shrink-0" />
-          <span>
-            <strong>Simulated Cybersecurity Environment</strong>: Telemetry, indicators, and mitigation plans are safely contained within the SENTRIX sandbox.
-          </span>
+      {/* Page header: what this is, how fresh the data is, and the controls */}
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight text-white">SOC Overview</h1>
+          <p className="mt-1 flex items-center gap-1.5 text-[13px] text-neutral-400">
+            <Shield className="w-3.5 h-3.5 text-indigo-400 shrink-0" aria-hidden />
+            Simulated lab: all telemetry and response plans stay inside the SENTRIX sandbox.
+          </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            role="status"
+            aria-live="off"
+            className={clsx(
+              'inline-flex items-center gap-2 h-9 rounded-xl border px-3 text-[12px]',
+              isError ? 'border-red-500/30 text-red-300' : 'border-white/[0.08] text-neutral-400',
+            )}
+          >
+            <span className="relative flex w-2 h-2" aria-hidden>
+              {auto && !isError && <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60 animate-ping" />}
+              <span className={clsx('relative inline-flex w-2 h-2 rounded-full', isError ? 'bg-red-500' : auto ? 'bg-emerald-500' : 'bg-neutral-500')} />
+            </span>
+            {isError ? 'Update failed' : auto ? 'Live' : 'Paused'}
+            <span className="text-neutral-500">·</span>
+            <span className="tabular-nums">Updated {agoLabel(dataUpdatedAt, now)}</span>
+          </span>
+          <button
+            type="button"
+            onClick={toggleAuto}
+            aria-pressed={auto}
+            title={auto ? `Refreshing every ${REFRESH_MS / 1000} s` : 'Auto-refresh is off'}
+            className={clsx(
+              'inline-flex items-center gap-1.5 h-9 rounded-xl border px-3 text-[12px] font-medium transition-colors',
+              auto ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300' : 'border-white/[0.08] text-neutral-300 hover:bg-white/[0.04]',
+            )}
+          >
+            {auto ? <Pause className="w-3.5 h-3.5" aria-hidden /> : <Play className="w-3.5 h-3.5" aria-hidden />}
+            {auto ? `Auto-refresh ${REFRESH_MS / 1000} s` : 'Auto-refresh off'}
+          </button>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            disabled={isFetching}
+            aria-label="Refresh now"
+            title="Refresh now"
+            className="inline-flex items-center justify-center w-9 h-9 rounded-xl border border-white/[0.08] text-neutral-300 hover:bg-white/[0.04] hover:text-white disabled:cursor-wait transition-colors"
+          >
+            <RefreshCw className={clsx('w-4 h-4', isFetching && 'animate-spin')} aria-hidden />
+          </button>
           <Link
             to="/simulator"
-            className="text-indigo-400 hover:text-indigo-300 font-medium inline-flex items-center gap-1 transition-colors"
+            className="inline-flex items-center gap-1.5 h-9 rounded-xl bg-indigo-600 hover:bg-indigo-500 px-3.5 text-[12px] font-semibold text-on-accent transition-colors"
           >
-            <Flame className="w-3.5 h-3.5" />
-            <span>Attack Studio</span>
+            <Flame className="w-3.5 h-3.5" aria-hidden />
+            Attack Studio
           </Link>
-          <button
-            onClick={() => refetch()}
-            className="text-neutral-400 hover:text-white p-1 rounded transition-colors"
-            title="Refresh Metrics"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-          </button>
         </div>
-      </div>
+      </header>
 
       {/* Primary KPI Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -179,10 +246,10 @@ export const DashboardPage: React.FC = () => {
                 Detection Activity Timeline (24 Hours)
               </h3>
             </div>
-            <div className="text-[11px] text-neutral-500 font-mono">Aggregated Trend</div>
+            <div className="text-[11px] text-neutral-500">Events per hour</div>
           </PremiumCardHeader>
           <PremiumCardBody>
-            <DetectionTrendChart />
+            <DetectionTrendChart timeline={metrics?.event_timeline} />
           </PremiumCardBody>
         </PremiumCard>
 

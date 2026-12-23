@@ -56,7 +56,7 @@ export const GraphAskBar: React.FC<{
                   setQuery(s);
                   onAsk(s, mode);
                 }}
-                className="px-2.5 py-1 rounded-full text-[11px] text-neutral-200 bg-[#151924]/95 border border-white/[0.1] hover:border-amber-300/60 hover:text-white backdrop-blur"
+                className="px-2.5 py-1 rounded-full text-[11px] text-neutral-200 bg-panel/95 border border-white/[0.1] hover:border-amber-300/60 hover:text-white backdrop-blur"
               >
                 {s}
               </button>
@@ -67,7 +67,7 @@ export const GraphAskBar: React.FC<{
       <form
         onSubmit={submit}
         className={clsx(
-          'flex items-center gap-2 pl-3 pr-1.5 py-1.5 rounded-xl bg-[#151924]/95 border backdrop-blur shadow-[0_8px_30px_rgba(0,0,0,0.45)] transition-colors',
+          'flex items-center gap-2 pl-3 pr-1.5 py-1.5 rounded-xl bg-panel/95 border backdrop-blur shadow-[0_8px_30px_rgba(0,0,0,0.45)] transition-colors',
           running ? 'border-amber-300/50' : 'border-white/[0.12] focus-within:border-indigo-400/70'
         )}
       >
@@ -87,7 +87,7 @@ export const GraphAskBar: React.FC<{
           onChange={(e) => setMode(e.target.value as RetrievalMode)}
           aria-label="Retrieval mode"
           title={MODES.find((m) => m.key === mode)?.hint}
-          className="bg-[#0B0D12] border border-white/[0.08] rounded-md px-1.5 py-1 text-[11px] text-neutral-300 focus:outline-none focus:border-indigo-500"
+          className="bg-sunken border border-white/[0.08] rounded-md px-1.5 py-1 text-[11px] text-neutral-300 focus:outline-none focus:border-indigo-500"
         >
           {MODES.map((m) => (
             <option key={m.key} value={m.key} title={m.hint}>
@@ -100,7 +100,7 @@ export const GraphAskBar: React.FC<{
           disabled={!running && !valid}
           className={clsx(
             'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors disabled:opacity-40',
-            running ? 'bg-amber-400/15 text-amber-200 hover:bg-amber-400/25' : 'bg-indigo-600 text-white hover:bg-indigo-500'
+            running ? 'bg-amber-400/15 text-amber-200 hover:bg-amber-400/25' : 'bg-indigo-600 text-on-accent hover:bg-indigo-500'
           )}
         >
           {running ? (
@@ -329,12 +329,12 @@ export const GraphTracePanel: React.FC<{
         return state.lowLevel.length || state.highLevel.length ? (
           <div className="flex flex-wrap gap-1">
             {state.lowLevel.map((k) => (
-              <span key={`l-${k}`} className="px-1.5 py-0.5 rounded text-[10px] font-mono border" style={{ borderColor: `${TRACE_GOLD}80`, color: '#FDE7B0' }} title="Identifier (low-level keyword)">
+              <span key={`l-${k}`} className="px-1.5 py-0.5 rounded text-[10px] font-mono border text-amber-200" style={{ borderColor: `${TRACE_GOLD}80` }} title="Identifier (low-level keyword)">
                 {k}
               </span>
             ))}
             {state.highLevel.map((k) => (
-              <span key={`h-${k}`} className="px-1.5 py-0.5 rounded text-[10px] border" style={{ borderColor: `${TRACE_CYAN}66`, color: '#BAE6FD' }} title="Theme (high-level keyword)">
+              <span key={`h-${k}`} className="px-1.5 py-0.5 rounded text-[10px] border text-sky-200" style={{ borderColor: `${TRACE_CYAN}66` }} title="Theme (high-level keyword)">
                 {k}
               </span>
             ))}

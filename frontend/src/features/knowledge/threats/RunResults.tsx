@@ -140,7 +140,7 @@ export const RecordsTable: React.FC<{ records: EmulationRecord[]; surface: Emula
     <div className="rounded-lg border border-white/[0.06] overflow-hidden">
       <div className="overflow-x-auto max-h-[420px]">
         <table className="w-full text-left text-[11px] font-mono" aria-label="Generated records">
-          <thead className="sticky top-0 bg-[#12151E] text-[9px] uppercase tracking-wider text-neutral-500">
+          <thead className="sticky top-0 bg-panel text-[9px] uppercase tracking-wider text-neutral-500">
             {surface === 'WEB' ? (
               <tr>
                 <th className="px-2 py-1.5 font-medium">#</th>

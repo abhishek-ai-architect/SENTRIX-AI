@@ -1,22 +1,25 @@
 import React from 'react';
 import ReactECharts from 'echarts-for-react';
+import { useChartTheme } from '@/lib/chartTheme';
 
 interface DetectionTrendChartProps {
   timeline?: Array<{ timestamp: string; count: number }>;
 }
 
 export const DetectionTrendChart: React.FC<DetectionTrendChartProps> = ({ timeline }) => {
-  // Generate mock realistic trend points if timeline empty
-  const hours = ['00:00', '03:00', '06:00', '09:00', '12:00', '15:00', '18:00', '21:00'];
-  const values = [4, 2, 7, 18, 32, 24, 45, 29];
+  // real hourly counts from /dashboard/metrics (last 24 h, oldest first), in the viewer's local time
+  const points = timeline ?? [];
+  const hours = points.map((p) => new Date(p.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+  const values = points.map((p) => p.count);
 
+  const c = useChartTheme();
   const option = {
     backgroundColor: 'transparent',
     tooltip: {
       trigger: 'axis',
-      backgroundColor: '#151924',
-      borderColor: 'rgba(255,255,255,0.1)',
-      textStyle: { color: '#E5E7EB', fontSize: 12 },
+      backgroundColor: c.tooltipBg,
+      borderColor: c.tooltipBorder,
+      textStyle: { color: c.text, fontSize: 12 },
     },
     grid: {
       top: 15,
@@ -29,13 +32,14 @@ export const DetectionTrendChart: React.FC<DetectionTrendChartProps> = ({ timeli
       type: 'category',
       data: hours,
       boundaryGap: false,
-      axisLine: { lineStyle: { color: 'rgba(255,255,255,0.1)' } },
-      axisLabel: { color: '#9CA3AF', fontSize: 11 },
+      axisLine: { lineStyle: { color: c.line } },
+      axisLabel: { color: c.axis, fontSize: 11, interval: 2 },
     },
     yAxis: {
       type: 'value',
-      splitLine: { lineStyle: { color: 'rgba(255,255,255,0.05)', type: 'dashed' } },
-      axisLabel: { color: '#9CA3AF', fontSize: 11 },
+      minInterval: 1,
+      splitLine: { lineStyle: { color: c.grid, type: 'dashed' } },
+      axisLabel: { color: c.axis, fontSize: 11 },
     },
     series: [
       {
@@ -63,6 +67,6 @@ export const DetectionTrendChart: React.FC<DetectionTrendChartProps> = ({ timeli
     ],
   };
 
-  return <ReactECharts option={option} style={{ height: '240px', width: '100%' }} />;
+  return <ReactECharts key={c.mode} option={option} style={{ height: '240px', width: '100%' }} />;
 };
 

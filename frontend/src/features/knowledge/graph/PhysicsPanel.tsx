@@ -43,7 +43,7 @@ export const PhysicsPanel: React.FC<PhysicsPanelProps> = ({
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: -6, scale: 0.98 }}
       transition={{ duration: 0.16 }}
-      className="w-64 rounded-xl bg-[#151924]/95 border border-white/[0.1] backdrop-blur p-3 shadow-2xl"
+      className="w-64 rounded-xl bg-panel/95 border border-white/[0.1] backdrop-blur p-3 shadow-2xl"
     >
       <div className="flex items-center justify-between mb-2">
         <span className="text-xs font-semibold text-white">Physics</span>

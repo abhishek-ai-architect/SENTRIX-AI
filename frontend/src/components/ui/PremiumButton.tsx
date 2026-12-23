@@ -37,9 +37,9 @@ export const PremiumButton = forwardRef<HTMLButtonElement, PremiumButtonProps>(
 
     const variantStyles = {
       primary:
-        'bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm shadow-indigo-950/50 border border-indigo-500/40',
+        'bg-indigo-600 hover:bg-indigo-500 text-on-accent shadow-sm shadow-indigo-950/50 border border-indigo-500/40',
       secondary:
-        'bg-[#191E2B] hover:bg-[#22293A] text-neutral-200 border border-white/[0.08] shadow-sm',
+        'bg-raised hover:bg-raised text-neutral-200 border border-white/[0.08] shadow-sm',
       danger:
         'bg-red-950/80 hover:bg-red-900/90 text-red-200 border border-red-700/50 shadow-sm shadow-red-950/30',
       ghost:

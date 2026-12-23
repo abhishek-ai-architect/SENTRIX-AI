@@ -215,7 +215,8 @@ async def patterns_for(session: AsyncSession, threat_id: str) -> List[Dict[str, 
     rows = (await session.execute(select(ThreatPattern).where(
         ThreatPattern.threat_id == threat_id, ThreatPattern.status == "ACTIVE"))).scalars().all()
     return [{"id": p.id, "kind": p.kind, "name": p.name, "pattern": p.pattern, "match_field": p.match_field,
-             "learned_by": p.learned_by, "document_id": p.document_id} for p in rows]
+             "learned_by": p.learned_by, "document_id": p.document_id,
+             "evidence": p.evidence, "rationale": p.rationale} for p in rows]
 
 
 async def example_code(session: AsyncSession, surface: str, exclude_threat_id: Optional[str] = None) -> Optional[str]:

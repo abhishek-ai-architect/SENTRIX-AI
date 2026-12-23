@@ -17,7 +17,7 @@ export const AppShell: React.FC = () => {
   }, [initializeStream]);
 
   return (
-    <div className="min-h-screen bg-[#090A0F] text-neutral-100 flex">
+    <div className="min-h-screen bg-canvas text-neutral-100 flex">
       {/* Sidebar Navigation */}
       <Sidebar />
 

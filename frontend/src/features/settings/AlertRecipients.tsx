@@ -49,7 +49,7 @@ export const EmailChipsInput: React.FC<{
   return (
     <div
       className={clsx(
-        'w-full min-h-[42px] rounded-lg bg-[#0E1118] border px-2 py-1.5 flex flex-wrap gap-1.5 items-center cursor-text focus-within:border-indigo-500/60',
+        'w-full min-h-[42px] rounded-lg bg-panel-2 border px-2 py-1.5 flex flex-wrap gap-1.5 items-center cursor-text focus-within:border-indigo-500/60',
         invalid ? 'border-red-500/50' : 'border-white/[0.1]',
       )}
       onClick={() => inputRef.current?.focus()}
@@ -249,7 +249,7 @@ export const AlertRecipientsCard: React.FC<{ view: EmailSettingsView }> = ({ vie
     onError: (e: Error) => addToast({ type: 'error', title: 'Could not save the recipients', message: e.message }),
   });
   return (
-    <section className="rounded-xl border border-white/[0.08] bg-[#12151E] p-4 space-y-3" aria-label="Alert recipients">
+    <section className="rounded-xl border border-white/[0.08] bg-panel p-4 space-y-3" aria-label="Alert recipients">
       <div className="flex items-start gap-2.5">
         <Users className="w-4 h-4 text-indigo-300 mt-0.5" />
         <div>
@@ -263,7 +263,7 @@ export const AlertRecipientsCard: React.FC<{ view: EmailSettingsView }> = ({ vie
           type="button"
           onClick={() => save.mutate()}
           disabled={!dirty || invalid || !value.recipients.length || save.isPending}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-40"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3 py-1.5 text-[12px] font-semibold text-on-accent disabled:opacity-40"
         >
           {save.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />} Save recipients
         </button>

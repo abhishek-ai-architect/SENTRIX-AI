@@ -70,7 +70,7 @@ export const ReportsPage: React.FC = () => {
         </button>
       </div>
 
-      <section className="rounded-xl border border-white/[0.07] bg-[#12151E] p-3 flex flex-wrap items-center gap-2" aria-label="Report filters">
+      <section className="rounded-xl border border-white/[0.07] bg-panel p-3 flex flex-wrap items-center gap-2" aria-label="Report filters">
         <div className="w-full sm:w-[300px]">
           <SearchInput value={filters.q ?? ''} onChange={(v) => update({ q: v || null })} placeholder="Search IP, incident, threat, path, log text…" />
         </div>
@@ -85,7 +85,7 @@ export const ReportsPage: React.FC = () => {
           id="report-threat"
           value={filters.threat ?? ''}
           onChange={(e) => update({ threat: e.target.value || null })}
-          className="rounded-lg border border-white/[0.1] bg-[#12151E] px-2.5 py-1.5 text-[12px] text-neutral-200 max-w-[240px]"
+          className="rounded-lg border border-white/[0.1] bg-panel px-2.5 py-1.5 text-[12px] text-neutral-200 max-w-[240px]"
         >
           <option value="">All threats</option>
           {threats.map((t) => <option key={t.key} value={t.key}>{t.name} ({t.reports})</option>)}
@@ -119,13 +119,13 @@ export const ReportsPage: React.FC = () => {
       ) : isLoading ? (
         <div className="space-y-2">{Array.from({ length: 5 }).map((_, i) => <SkeletonLoader key={i} className="h-14 w-full" />)}</div>
       ) : items.length === 0 ? (
-        <div className="rounded-xl border border-white/[0.07] bg-[#12151E] p-10 text-center">
+        <div className="rounded-xl border border-white/[0.07] bg-panel p-10 text-center">
           <FileText className="w-8 h-8 text-neutral-600 mx-auto" />
           <p className="mt-3 text-[13px] text-neutral-300">{active ? 'No reports match these filters.' : 'No attack reports yet.'}</p>
           <p className="text-[11.5px] text-neutral-500 mt-1">{active ? 'Widen the date range or clear the filters.' : 'A report appears here seconds after SENTRIX detects an incident. Simulate a learned threat to see one.'}</p>
         </div>
       ) : (
-        <div className="rounded-xl border border-white/[0.07] bg-[#12151E] overflow-hidden">
+        <div className="rounded-xl border border-white/[0.07] bg-panel overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-[12px]" aria-label="Attack reports">
               <thead className="bg-white/[0.02]">
@@ -175,7 +175,7 @@ export const ReportsPage: React.FC = () => {
             <span>{first}–{last} of {total}</span>
             <label className="flex items-center gap-1.5">
               Rows
-              <select value={filters.page_size} onChange={(e) => update({ size: e.target.value })} className="rounded-md border border-white/[0.1] bg-[#12151E] px-1.5 py-0.5 text-neutral-200" aria-label="Rows per page">
+              <select value={filters.page_size} onChange={(e) => update({ size: e.target.value })} className="rounded-md border border-white/[0.1] bg-panel px-1.5 py-0.5 text-neutral-200" aria-label="Rows per page">
                 {PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
             </label>

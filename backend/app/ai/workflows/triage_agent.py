@@ -1,5 +1,6 @@
 import json
 from app.ai.llm_client import LLMClient
+from app.ai.workflows.normalize import TRIAGE_SCHEMA, facts_block, normalize_triage
 from app.ai.workflows.state import InvestigationState
 
 
@@ -25,7 +26,7 @@ async def triage_agent_node(state: InvestigationState) -> InvestigationState:
         "Analyze the provided security incident and correlated event telemetry. "
         "Assess false-positive likelihood, assign an accurate severity (CRITICAL, HIGH, MEDIUM, LOW, INFO), "
         "map to a MITRE ATT&CK technique, and synthesize a concise triage summary. "
-        "Respond with strict JSON."
+        "Respond with strict JSON. " + TRIAGE_SCHEMA
     )
 
     events_summary = json.dumps(state.get("events", [])[:10], indent=2, default=str)
@@ -33,6 +34,7 @@ async def triage_agent_node(state: InvestigationState) -> InvestigationState:
         f"Incident ID: {state.get('incident_id')}\n"
         f"Title: {state.get('incident_title')}\n"
         f"Description: {state.get('incident_description')}\n\n"
+        + facts_block(state) +
         f"Events Telemetry:\n{events_summary}\n\n"
         + learned_block(state) +
         "Perform structured triage analysis."
@@ -40,16 +42,10 @@ async def triage_agent_node(state: InvestigationState) -> InvestigationState:
 
     response_text = await LLMClient.generate_response(system_prompt, user_prompt)
     try:
-        triage_data = json.loads(response_text)
+        raw = json.loads(response_text)
     except Exception:
-        triage_data = {
-            "severity": "HIGH",
-            "attack_category": "CREDENTIAL_ACCESS",
-            "mitre_technique_id": "T1110",
-            "confidence_score": 0.90,
-            "triage_summary": "Initial triage performed on event stream.",
-            "escalate_to_incident": True
-        }
+        raw = {}
+    triage_data = normalize_triage(raw, state)
 
     return {
         **state,

@@ -81,7 +81,7 @@ export const Sidebar: React.FC = () => {
 
   return (
     <aside
-      className={`fixed top-0 left-0 z-40 h-screen transition-all duration-300 ease-in-out border-r border-white/[0.07] bg-[#0A0C12] flex flex-col justify-between ${
+      className={`fixed top-0 left-0 z-40 h-screen transition-all duration-300 ease-in-out border-r border-white/[0.07] bg-sunken flex flex-col justify-between ${
         sidebarCollapsed ? 'w-18' : 'w-64'
       }`}
     >
@@ -89,7 +89,7 @@ export const Sidebar: React.FC = () => {
       <div>
         <div className="flex h-16 items-center justify-between px-4 border-b border-white/[0.06]">
           <div className="flex items-center gap-3 overflow-hidden">
-            <div className="w-9 h-9 rounded-xl overflow-hidden flex items-center justify-center shadow-lg shadow-indigo-600/20 shrink-0 border border-white/10 bg-black/40">
+            <div className="w-9 h-9 rounded-xl overflow-hidden flex items-center justify-center shadow-lg shadow-indigo-600/20 shrink-0 border border-white/10 bg-[#0d1020]">
               <img src="/logo.png" alt="SENTRIX AI" className="w-full h-full object-cover" />
             </div>
             {!sidebarCollapsed && (
@@ -162,7 +162,7 @@ export const Sidebar: React.FC = () => {
 
       {/* Bottom Status Card */}
       {!sidebarCollapsed && (
-        <div className="p-3.5 m-3 rounded-xl bg-[#12151E] border border-white/[0.06] text-xs">
+        <div className="p-3.5 m-3 rounded-xl bg-panel border border-white/[0.06] text-xs">
           <div className="flex items-center justify-between text-neutral-400 mb-1">
             <span className="text-[11px] font-medium">Engine Mode</span>
             <span className="text-[10px] font-mono text-emerald-400">ACTIVE</span>

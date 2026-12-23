@@ -112,7 +112,7 @@ export const LogDetail: React.FC<{ record: WebLogRecord; onClose: () => void }> 
               {copied ? 'Copied' : 'Copy'}
             </button>
           </div>
-          <pre className="text-[10.5px] leading-snug font-mono text-neutral-300 bg-[#0B0D12] border border-white/[0.06] rounded-md p-2 whitespace-pre-wrap break-all">
+          <pre className="text-[10.5px] leading-snug font-mono text-neutral-300 bg-sunken border border-white/[0.06] rounded-md p-2 whitespace-pre-wrap break-all">
             {line}
           </pre>
         </section>

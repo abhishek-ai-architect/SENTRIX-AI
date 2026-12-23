@@ -112,7 +112,7 @@ export const ModelBrowser: React.FC<ModelBrowserProps> = ({ models, selectedId, 
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search models by name or ID..."
             aria-label="Search models"
-            className="w-full bg-[#181D29] border border-white/[0.08] text-xs text-neutral-200 rounded-lg pl-8 pr-3 py-2 focus:outline-none focus:border-indigo-500"
+            className="w-full bg-raised border border-white/[0.08] text-xs text-neutral-200 rounded-lg pl-8 pr-3 py-2 focus:outline-none focus:border-indigo-500"
           />
         </div>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by cost tier">

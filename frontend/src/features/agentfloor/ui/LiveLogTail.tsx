@@ -16,7 +16,7 @@ export const LiveLogTail: React.FC<{ logs: SocLog[]; streaming: boolean }> = ({ 
   }, [logs, onlyFlagged]);
   const flagged = logs.filter((l) => l.detected.length).length;
   return (
-    <section className="rounded-xl border border-white/[0.06] bg-[#0B0E15] p-2.5 flex flex-col min-h-0" aria-label="Live logs">
+    <section className="rounded-xl border border-white/[0.06] bg-sunken p-2.5 flex flex-col min-h-0" aria-label="Live logs">
       <div className="flex items-center gap-2 mb-1.5">
         <ScrollText className="w-4 h-4 text-indigo-300" aria-hidden />
         <h3 className="text-[12px] font-semibold text-neutral-100">Live logs</h3>

@@ -10,7 +10,7 @@ export const DetectionCoverage: React.FC<{ coverage?: Coverage; scenarios?: WebL
   const label = (key: string) => scenarios?.find((s) => s.key === key)?.name ?? key.replace(/_/g, ' ').toLowerCase();
   const rows = Object.entries(coverage?.by_scenario ?? {});
   return (
-    <section className="rounded-xl bg-[#12151E] border border-white/[0.06] p-3" aria-label="Detection coverage">
+    <section className="rounded-xl bg-panel border border-white/[0.06] p-3" aria-label="Detection coverage">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <h3 className="flex items-center gap-1.5 text-xs font-semibold text-neutral-200">
           <Radar className="w-3.5 h-3.5 text-emerald-400" aria-hidden /> Learned detection coverage

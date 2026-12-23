@@ -82,7 +82,7 @@ export const DeleteAllButton: React.FC<DeleteAllButtonProps> = ({
             onChange={(e) => setTyped(e.target.value)}
             aria-label="Type DELETE ALL to confirm"
             autoComplete="off"
-            className="mt-1.5 w-full rounded-lg bg-[#0E1118] border border-white/[0.1] px-2.5 py-1.5 font-mono text-xs text-white focus:outline-none focus:border-red-500"
+            className="mt-1.5 w-full rounded-lg bg-panel-2 border border-white/[0.1] px-2.5 py-1.5 font-mono text-xs text-white focus:outline-none focus:border-red-500"
           />
         </label>
         {wipe.isError && (

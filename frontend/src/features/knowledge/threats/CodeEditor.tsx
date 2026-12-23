@@ -87,7 +87,7 @@ export const CodeEditor: React.FC<{
   return (
     <div
       className={clsx(
-        'relative flex rounded-lg border bg-[#0B0D13] overflow-hidden',
+        'relative flex rounded-lg border bg-sunken overflow-hidden',
         readOnly ? 'border-white/[0.06]' : 'border-indigo-500/40'
       )}
       style={{ height: Math.min(lines, 34) * 20 + 16 }}

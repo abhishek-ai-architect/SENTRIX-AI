@@ -7,6 +7,7 @@ from app.auth.schemas import (
     LoginRequest,
     LoginResponse,
     MessageResponse,
+    PreferencesRequest,
     TokenResponse,
     UserResponse
 )
@@ -161,6 +162,20 @@ async def get_current_user_profile(
 ):
     """Return authenticated user profile and permissions."""
     return UserResponse.model_validate(current_user)
+
+
+@router.put("/me/preferences", response_model=UserResponse)
+async def update_preferences(
+    payload: PreferencesRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Save the user's display preferences (colour theme), so they follow them across browsers."""
+    user = await db.get(User, current_user.id)
+    user.theme = payload.theme
+    await db.commit()
+    await db.refresh(user)
+    return UserResponse.model_validate(user)
 
 
 @router.post("/change-password", response_model=MessageResponse)

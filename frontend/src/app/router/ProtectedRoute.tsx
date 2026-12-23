@@ -14,7 +14,7 @@ export const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ childr
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-[#090A0F] flex flex-col items-center justify-center">
+      <div className="min-h-screen bg-canvas flex flex-col items-center justify-center">
         <div className="w-12 h-12 rounded-2xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center mb-4 animate-pulse">
           <Shield className="w-6 h-6 text-indigo-400" />
         </div>

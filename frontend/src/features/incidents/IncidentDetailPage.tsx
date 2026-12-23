@@ -33,6 +33,7 @@ import { SkeletonLoader } from '@/components/ui/SkeletonLoader';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { api } from '@/services/api/apiClient';
 import { useNotificationStore } from '@/stores/notificationStore';
+import { AiInvestigationModal } from './AiInvestigationModal';
 import type { LearnedDetection, VerdictResult } from '@/types';
 
 export const IncidentDetailPage: React.FC = () => {
@@ -43,6 +44,7 @@ export const IncidentDetailPage: React.FC = () => {
   const [approvalModalOpen, setApprovalModalOpen] = useState(false);
   const [isApproving, setIsApproving] = useState(false);
   const [isGeneratingReport, setIsGeneratingReport] = useState(false);
+  const [investigateOpen, setInvestigateOpen] = useState(false);
 
   const {
     data: incident,
@@ -186,15 +188,14 @@ export const IncidentDetailPage: React.FC = () => {
 
         {/* Action Buttons */}
         <div className="flex items-center gap-3">
-          <Link to={`/incidents/${incident.id}/investigation`}>
-            <PremiumButton
-              variant="primary"
-              size="sm"
-              leftIcon={<Sparkles className="w-4 h-4 text-indigo-300" />}
-            >
-              Run AI Investigation
-            </PremiumButton>
-          </Link>
+          <PremiumButton
+            variant="primary"
+            size="sm"
+            leftIcon={<Sparkles className="w-4 h-4 text-indigo-300" />}
+            onClick={() => setInvestigateOpen(true)}
+          >
+            Run AI Investigation
+          </PremiumButton>
 
           <PremiumButton
             variant="secondary"
@@ -467,6 +468,16 @@ export const IncidentDetailPage: React.FC = () => {
         description="Are you sure you want to approve the proposed simulated network containment actions? This will transition the incident status to CONTAINED."
         confirmLabel="Authorize Mitigations"
         isLoading={isApproving}
+      />
+
+      <AiInvestigationModal
+        incidentId={incident.id}
+        open={investigateOpen}
+        onClose={() => setInvestigateOpen(false)}
+        onFinished={() => {
+          refetch();
+          queryClient.invalidateQueries({ queryKey: ['agentRuns'] });
+        }}
       />
     </div>
   );

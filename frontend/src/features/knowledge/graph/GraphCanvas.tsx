@@ -1,6 +1,7 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import ForceGraph2D, { ForceGraphMethods, LinkObject, NodeObject } from 'react-force-graph-2d';
 import { forceCollide, forceX, forceY } from 'd3-force';
+import { useUiStore } from '@/stores/uiStore';
 import { GROUP_ORDER, NODE_INK, SHAPE_PATHS, ShapeKey } from './graphEncoding';
 import { CLUSTER_STRENGTH, circularPositions, groupAnchor } from './graphPhysics';
 import {
@@ -23,12 +24,20 @@ export type { GraphCanvasHandle } from './graphModel';
 type FNode = SimNode & NodeObject;
 type FLink = SimLink & LinkObject;
 
-const SURFACE = '#0B0D12';
-const LABEL_TEXT = '#E5E7EB';
-const LABEL_MUTED = '#9CA3AF';
-const LINK = 'rgba(156, 163, 175, 0.38)';
-const LINK_DIM = 'rgba(156, 163, 175, 0.06)';
-const LINK_HOT = 'rgba(229, 231, 235, 0.9)';
+/** Canvas colours per theme (a canvas cannot read CSS variables). `P` is the active set. */
+const PALETTES = {
+  dark: {
+    surface: '#0B0D12', text: '#E5E7EB', muted: '#9CA3AF', link: 'rgba(156, 163, 175, 0.38)',
+    linkDim: 'rgba(156, 163, 175, 0.06)', linkHot: 'rgba(229, 231, 235, 0.9)', hot: '#FFFFFF',
+    glow: (a: number) => `rgba(255,255,255,${a})`, labelBg: 'rgba(11, 13, 18, 0.72)', labelBgStrong: 'rgba(21, 25, 36, 0.92)',
+  },
+  light: {
+    surface: '#F4F5F8', text: '#1F2430', muted: '#5B6270', link: 'rgba(71, 85, 105, 0.38)',
+    linkDim: 'rgba(71, 85, 105, 0.08)', linkHot: 'rgba(15, 23, 42, 0.85)', hot: '#111827',
+    glow: (a: number) => `rgba(15,23,42,${a * 0.6})`, labelBg: 'rgba(255, 255, 255, 0.85)', labelBgStrong: 'rgba(255, 255, 255, 0.96)',
+  },
+};
+let P = PALETTES.dark;
 const FONT = 'Inter, ui-sans-serif, system-ui, sans-serif';
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
@@ -211,6 +220,9 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
     }, [selectedId, nodeById]);
 
     // During a query trace the trace decides what is lit; hovering still previews a neighbourhood.
+    // the active theme's canvas colours (callbacks below list `mode` so the canvas repaints on a switch)
+    const mode = useUiStore((st) => st.resolvedTheme);
+    P = PALETTES[mode];
     const highlight = useMemo(
       () => computeHighlight(nodeById, hoverNode, hoverLink, activation ? null : selectedId),
       [hoverNode, hoverLink, selectedId, nodeById, activation]
@@ -255,19 +267,19 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
         }
         if (spot) {
           ctx.save();
-          ctx.shadowColor = 'rgba(255,255,255,0.9)';
+          ctx.shadowColor = P.glow(0.9);
           ctx.shadowBlur = 22;
           ctx.beginPath();
           ctx.arc(x, y, node.r + 6 / k, 0, Math.PI * 2);
           ctx.lineWidth = 2 / k;
-          ctx.strokeStyle = '#FFFFFF';
+          ctx.strokeStyle = P.hot;
           ctx.stroke();
           ctx.restore();
         }
         ctx.save();
         ctx.globalAlpha = alpha;
         if (selected) {
-          ctx.shadowColor = 'rgba(255,255,255,0.55)';
+          ctx.shadowColor = P.glow(0.55);
           ctx.shadowBlur = 16;
         }
         ctx.beginPath();
@@ -278,12 +290,12 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
         // Surface ring separates touching nodes; selection / search hit get a light ring.
         const ringed = selected || (!activation && node.raw.matched);
         ctx.lineWidth = (selected ? 2.5 : ringed ? 2 : 1.2) / k;
-        ctx.strokeStyle = ringed ? '#FFFFFF' : SURFACE;
+        ctx.strokeStyle = ringed ? P.hot : P.surface;
         ctx.stroke();
         if (pinned.current.has(node.id) && !dimmed) {
           ctx.setLineDash([2 / k, 2 / k]);
           ctx.lineWidth = 1 / k;
-          ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+          ctx.strokeStyle = P.glow(0.7);
           ctx.beginPath();
           ctx.arc(x, y, node.r + 3 / k, 0, Math.PI * 2);
           ctx.stroke();
@@ -312,11 +324,11 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
             node,
             forced,
             boost: !!act,
-            accent: spot ? '#FFFFFF' : act ? rgba(TRACE_GOLD, act.kind === 'seed' ? 0.95 : 0.5) : undefined,
+            accent: spot ? P.hot : act ? rgba(TRACE_GOLD, act.kind === 'seed' ? 0.95 : 0.5) : undefined,
           });
         }
       },
-      [highlight, selectedId, hoverNode, activation]
+      [highlight, selectedId, hoverNode, activation, mode]
     );
 
     const paintNodeArea = useCallback((node: FNode, color: string, ctx: CanvasRenderingContext2D, k: number) => {
@@ -352,7 +364,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
           const collides = placed.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]);
           if (collides && !forced) continue;
           placed.push(box);
-          ctx.fillStyle = forced ? 'rgba(21, 25, 36, 0.92)' : 'rgba(11, 13, 18, 0.72)';
+          ctx.fillStyle = forced ? P.labelBgStrong : P.labelBg;
           ctx.beginPath();
           if (ctx.roundRect) ctx.roundRect(x0, y0, w, h, h / 2);
           else ctx.rect(x0, y0, w, h);
@@ -362,7 +374,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
             ctx.strokeStyle = accent;
             ctx.stroke();
           }
-          ctx.fillStyle = forced ? '#FFFFFF' : LABEL_TEXT;
+          ctx.fillStyle = forced ? P.hot : P.text;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText(node.label, node.x ?? 0, y0 + h / 2);
@@ -397,15 +409,15 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.lineWidth = 3 / k;
-          ctx.strokeStyle = SURFACE;
+          ctx.strokeStyle = P.surface;
           ctx.strokeText(link.label, 0, 0);
-          ctx.fillStyle = hot ? LABEL_TEXT : LABEL_MUTED;
+          ctx.fillStyle = hot ? P.text : P.muted;
           ctx.fillText(link.label, 0, 0);
           ctx.restore();
         }
         linkLabels.current = [];
       },
-      [graphData]
+      [graphData, mode]
     );
 
     // Relationship captions are collected here and drawn with the labels (after the nodes), so
@@ -423,19 +435,19 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
         if (!hot && !(showRelationLabels && (k >= 1.6 || small))) return;
         linkLabels.current.push({ link, hot });
       },
-      [highlight, linkIsHot, showRelationLabels, graphData, activation]
+      [highlight, linkIsHot, showRelationLabels, graphData, activation, mode]
     );
 
     const linkColor = useCallback(
       (l: FLink) => {
-        if (highlight) return linkIsHot(l) ? LINK_HOT : LINK_DIM;
-        if (!activation) return LINK;
+        if (highlight) return linkIsHot(l) ? P.linkHot : P.linkDim;
+        if (!activation) return P.link;
         const act = activation.links.get(l.id);
-        if (!act) return LINK_DIM;
+        if (!act) return P.linkDim;
         const p = revealProgress(act.at, now());
         return rgba(act.kind === 'path' ? TRACE_GOLD : TRACE_CYAN, 0.25 + 0.65 * p);
       },
-      [highlight, linkIsHot, activation]
+      [highlight, linkIsHot, activation, mode]
     );
     const linkWidth = useCallback(
       (l: FLink) => {
@@ -471,7 +483,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(
         out.height = canvas.height;
         const ctx = out.getContext('2d');
         if (!ctx) return undefined;
-        ctx.fillStyle = SURFACE;
+        ctx.fillStyle = P.surface;
         ctx.fillRect(0, 0, out.width, out.height);
         ctx.drawImage(canvas, 0, 0);
         return out.toDataURL('image/png');

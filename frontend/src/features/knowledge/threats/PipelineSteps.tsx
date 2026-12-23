@@ -65,7 +65,7 @@ export const PipelineRunCard: React.FC<{ run: ThreatPipelineRun; compact?: boole
   const status = RUN_STATUS[run.status];
   const steps = compact ? run.steps.slice(-4) : run.steps;
   return (
-    <div className="rounded-xl border border-white/[0.06] bg-[#0E1118] p-3" data-testid="pipeline-run">
+    <div className="rounded-xl border border-white/[0.06] bg-panel-2 p-3" data-testid="pipeline-run">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-semibold text-white">{TRIGGER_LABEL[run.trigger]}</span>
         {run.document_title && run.document_id && (

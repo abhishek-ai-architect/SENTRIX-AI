@@ -21,13 +21,13 @@ export const EmailPreviewCard: React.FC = () => {
   const { data, isLoading, error } = useQuery({ queryKey: ['emailPreview', kind, sev], queryFn: () => api.getEmailPreview(kind, sev), staleTime: 30_000 });
 
   return (
-    <section className="rounded-xl border border-white/[0.08] bg-[#12151E] p-4" aria-label="Email preview">
+    <section className="rounded-xl border border-white/[0.08] bg-panel p-4" aria-label="Email preview">
       <div className="flex flex-wrap items-center gap-2">
         <h4 className="text-[12.5px] font-semibold text-white mr-auto">Email preview</h4>
         <div className="inline-flex rounded-lg border border-white/[0.1] p-0.5" role="radiogroup" aria-label="Email type">
           {KINDS.map((k) => (
             <button key={k.id} type="button" role="radio" aria-checked={kind === k.id} onClick={() => setKind(k.id)}
-              className={clsx('px-2.5 py-1 rounded-md text-[11px]', kind === k.id ? 'bg-indigo-600 text-white' : 'text-neutral-400 hover:text-white')}>{k.label}</button>
+              className={clsx('px-2.5 py-1 rounded-md text-[11px]', kind === k.id ? 'bg-indigo-600 text-on-accent' : 'text-neutral-400 hover:text-white')}>{k.label}</button>
           ))}
         </div>
         {kind !== 'TEST' && (
@@ -51,7 +51,7 @@ export const EmailPreviewCard: React.FC = () => {
         {error && <div role="alert" className="h-[120px] flex items-center text-[12px] text-red-700">{(error as Error).message}</div>}
         {data && (
           // sandbox="" : no scripts, no forms, no navigation of the app from inside the email
-          <iframe title="Alert email preview" sandbox="" srcDoc={data.html} className="h-[620px] bg-white transition-[width]" style={{ width: mobile ? 390 : '100%' }} />
+          <iframe title="Alert email preview" sandbox="" srcDoc={data.html} className="h-[620px] bg-on-accent transition-[width]" style={{ width: mobile ? 390 : '100%' }} />
         )}
       </div>
       <p className="mt-1.5 text-[10.5px] text-neutral-500">Built from the newest real {kind === 'TEST' ? '' : `${sev} `}attack report when there is one. Mail clients load the logo from its public URL.</p>

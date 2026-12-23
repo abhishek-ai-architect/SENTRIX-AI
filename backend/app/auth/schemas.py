@@ -1,6 +1,7 @@
 from datetime import datetime
 from typing import Optional
 import uuid
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
@@ -25,7 +26,12 @@ class UserResponse(BaseModel):
     role: str
     is_active: bool
     require_password_change: bool
+    theme: str = "system"
     created_at: datetime
+
+
+class PreferencesRequest(BaseModel):
+    theme: Literal["system", "light", "dark"]
 
 
 

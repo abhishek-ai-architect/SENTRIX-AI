@@ -192,7 +192,7 @@ export const UploadKnowledgeModal: React.FC<UploadKnowledgeModalProps> = ({
             exit={{ opacity: 0, y: -6 }}
             className="space-y-4"
           >
-            <div role="tablist" aria-label="Source" className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[#0E1118] border border-white/[0.06]">
+            <div role="tablist" aria-label="Source" className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-panel-2 border border-white/[0.06]">
               {(
                 [
                   { key: 'file', label: 'Upload file', icon: FileUp },
@@ -210,7 +210,7 @@ export const UploadKnowledgeModal: React.FC<UploadKnowledgeModalProps> = ({
                   }}
                   className={clsx(
                     'flex items-center justify-center gap-2 py-2 rounded-md text-xs font-medium transition-colors',
-                    mode === key ? 'bg-indigo-600 text-white' : 'text-neutral-400 hover:text-white hover:bg-white/[0.04]'
+                    mode === key ? 'bg-indigo-600 text-on-accent' : 'text-neutral-400 hover:text-white hover:bg-white/[0.04]'
                   )}
                 >
                   <Icon className="w-4 h-4" />
@@ -233,7 +233,7 @@ export const UploadKnowledgeModal: React.FC<UploadKnowledgeModalProps> = ({
                 }}
                 className={clsx(
                   'rounded-xl border-2 border-dashed p-6 text-center transition-colors',
-                  dragOver ? 'border-indigo-400 bg-indigo-500/10' : 'border-white/[0.1] bg-[#0E1118]'
+                  dragOver ? 'border-indigo-400 bg-indigo-500/10' : 'border-white/[0.1] bg-panel-2'
                 )}
               >
                 <input
@@ -285,7 +285,7 @@ export const UploadKnowledgeModal: React.FC<UploadKnowledgeModalProps> = ({
                   onChange={(e) => setText(e.target.value)}
                   rows={9}
                   placeholder="Paste a threat research write-up, incident findings, IOCs, detection notes… Markdown headings (#, ##) are used as section boundaries."
-                  className="w-full bg-[#0E1118] border border-white/[0.08] rounded-lg p-3 text-xs text-neutral-200 font-mono focus:outline-none focus:border-indigo-500 resize-y"
+                  className="w-full bg-panel-2 border border-white/[0.08] rounded-lg p-3 text-xs text-neutral-200 font-mono focus:outline-none focus:border-indigo-500 resize-y"
                 />
                 <p className="text-[10px] text-neutral-500 text-right font-mono">
                   {formatNumber(text.length)} characters
@@ -304,7 +304,7 @@ export const UploadKnowledgeModal: React.FC<UploadKnowledgeModalProps> = ({
                   onChange={(e) => setTitle(e.target.value)}
                   maxLength={255}
                   placeholder="e.g. Volt Typhoon living-off-the-land TTPs (2026)"
-                  className="w-full bg-[#0E1118] border border-white/[0.08] rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
+                  className="w-full bg-panel-2 border border-white/[0.08] rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
                 />
               </div>
               <div>
@@ -315,7 +315,7 @@ export const UploadKnowledgeModal: React.FC<UploadKnowledgeModalProps> = ({
                   id="kb-category"
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
-                  className="w-full bg-[#0E1118] border border-white/[0.08] rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
+                  className="w-full bg-panel-2 border border-white/[0.08] rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
                 >
                   {KNOWLEDGE_CATEGORIES.map((c) => (
                     <option key={c.value} value={c.value}>
@@ -334,7 +334,7 @@ export const UploadKnowledgeModal: React.FC<UploadKnowledgeModalProps> = ({
                   onChange={(e) => setSourceRef(e.target.value)}
                   maxLength={255}
                   placeholder="URL or citation"
-                  className="w-full bg-[#0E1118] border border-white/[0.08] rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
+                  className="w-full bg-panel-2 border border-white/[0.08] rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"
                 />
               </div>
             </div>
@@ -369,7 +369,7 @@ export const UploadKnowledgeModal: React.FC<UploadKnowledgeModalProps> = ({
             <div className="flex flex-col items-center gap-3">
               <div className="relative w-24 h-24">
                 <svg viewBox="0 0 100 100" className="w-24 h-24 -rotate-90">
-                  <circle cx="50" cy="50" r="44" stroke="rgba(255,255,255,0.06)" strokeWidth="8" fill="none" />
+                  <circle cx="50" cy="50" r="44" stroke="var(--sx-grid)" strokeWidth="8" fill="none" />
                   <motion.circle
                     cx="50"
                     cy="50"
@@ -471,7 +471,7 @@ export const UploadKnowledgeModal: React.FC<UploadKnowledgeModalProps> = ({
                 ['Tokens', formatNumber(result.document.token_count)],
                 ['Pages', result.document.page_count ?? '—'],
               ].map(([label, value]) => (
-                <div key={label as string} className="p-2.5 rounded-lg bg-[#0E1118] border border-white/[0.06]">
+                <div key={label as string} className="p-2.5 rounded-lg bg-panel-2 border border-white/[0.06]">
                   <dt className="text-[10px] uppercase tracking-wider text-neutral-500 font-mono">{label}</dt>
                   <dd className="text-sm text-white font-mono mt-0.5">{value}</dd>
                 </div>
@@ -545,7 +545,7 @@ export const UploadKnowledgeModal: React.FC<UploadKnowledgeModalProps> = ({
               <span className="relative w-9 h-9 rounded-lg bg-indigo-500/20 grid place-items-center shrink-0">
                 <Building2 className="w-[18px] h-[18px] text-indigo-200" />
                 {liveDoc?.status !== 'INDEXED' && liveDoc?.status !== 'FAILED' && (
-                  <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#ff5f57] ring-2 ring-[#151924] animate-pulse" aria-hidden />
+                  <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#ff5f57] ring-2 ring-panel animate-pulse" aria-hidden />
                 )}
               </span>
               <span className="min-w-0 flex-1">

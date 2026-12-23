@@ -5,6 +5,7 @@ The database test runs only when TEST_DATABASE_URL points at a disposable Postgr
 (migrated to head): it builds, verifies and approves an emulation through the real pipeline.
 """
 import json
+import re
 import os
 import textwrap
 
@@ -431,3 +432,91 @@ def test_a_run_without_emulations_says_why():
     msg, reason = nothing_to_emulate({"analyst": "ok", "known_threats": ["PHISHING", "DDOS"]})
     assert reason == "no_detections" and "PHISHING, DDOS" in msg
     assert nothing_to_emulate({"analyst": "ok"})[1] == "none_found"
+
+
+# ------------------------------------------------------------------------------ template-first
+def test_regex_examples_are_strings_the_regex_matches():
+    from app.emulation.template import example_for
+
+    for rx in (r"union\s+select", r"(?:sleep|benchmark)\(\d+\)", r"\.\./(?:etc|windows)/", r"[<]script\b",
+               r"^401 post /api/auth/login", r"or\s+1=1", r"sqlmap|nikto", r"\bwget\s+http[s]?://\S+"):
+        ex = example_for(rx)
+        assert ex is not None and re.search(rx, ex, re.IGNORECASE), rx
+    assert example_for(r"(a)\1") is None  # back-references are not generated
+
+
+def _learned(threat_key, name, doc, triggers=None, event_type="WEB_EXPLOIT"):
+    """What SENTRIX learns from a document: a new threat (triggers given) or a catalogue one."""
+    learned = Catalog.build([{"key": threat_key, "name": name, "kind": "ATTACK", "category": "INITIAL_ACCESS",
+                              "mitre_technique": "T1190", "severity": "HIGH", "event_type": event_type,
+                              "triggers": triggers}]) if triggers else None
+    drafts, _ = validate_all(extract_patterns(name, doc, catalog=learned) if learned else extract_patterns(name, doc))
+    assert drafts
+    rows = [{**d.__dict__, "id": f"p{i}", "status": "ACTIVE", "true_positives": 0, "false_positives": 0}
+            for i, d in enumerate(drafts)]
+    m = PatternMatcher()
+    m.load(rows)
+    return rows, m
+
+
+@pytest.mark.asyncio
+async def test_template_built_from_learned_detections_passes_verification_without_ai():
+    from app.emulation import template
+
+    rows, m = _learned("LDAP_INJECTION", "LDAP injection",
+                       "LDAP injection research. LDAP injection appends `*)(uid=*))(|(uid=*` to directory search "
+                       "filters. Look for requests containing `)(objectclass=*` in the query.",
+                       [r"ldap[\s-]+injection"], "LDAP_INJECTION")
+    threat = {**profile("SQL_INJECTION"), "key": "LDAP_INJECTION", "name": "LDAP injection",
+              "event_type": "LDAP_INJECTION", "observables": {"web": {"paths": ["/api/directory/search"]}}}
+    out = template.build(threat, "WEB", rows)
+    assert out is not None and policy.check(out["code"]).ok and "no AI-written code" in out["summary"]
+    report = await verify(out["code"], "WEB", threat, m, judge_skip="template")
+    assert report.passed, (report.failure, report.checks)
+
+
+@pytest.mark.asyncio
+async def test_training_builds_the_template_first_and_never_calls_the_ai(monkeypatch):
+    from app.emulation import pipeline
+
+    async def no_ai(*a, **k):
+        raise AssertionError("training must not ask the AI to write code when a template can be built")
+
+    for name in ("write_emulation", "judge", "refine_detections"):
+        monkeypatch.setattr(pipeline.agents, name, no_ai)
+    rows, m = _learned("SQL_INJECTION", "SQL injection",
+                       "Attackers use SQL injection (UNION SELECT, OR 1=1, SLEEP) against web APIs. "
+                       "Tools such as sqlmap automate SQL injection.")
+    b = Builder(factory=None, runtime=object(), template_first=True)
+    b.matcher = m
+    b.deadline = None
+    final = await b.graph().ainvoke({"threat": profile("SQL_INJECTION"), "surface": "WEB", "mode": "build",
+                                     "patterns": rows, "attempt": 0, "refined": False, "history": []})
+    assert final["author"] == "template" and final["report"]["passed"], final.get("report")
+    assert final["attempt"] == 1
+
+
+@pytest.mark.asyncio
+async def test_rebuild_with_ai_falls_back_to_the_template_when_the_ai_runs_out_of_time(monkeypatch):
+    import asyncio
+
+    from app.emulation import pipeline
+
+    async def slow_write(*a, **k):
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(pipeline.agents, "write_emulation", slow_write)
+    monkeypatch.setattr(pipeline.agents, "agent_label", lambda r: "test")
+    rows, m = _learned("SQL_INJECTION", "SQL injection",
+                       "Attackers use SQL injection (UNION SELECT, OR 1=1, SLEEP) against web APIs. "
+                       "Tools such as sqlmap automate SQL injection.")
+    b = Builder(factory=None, runtime=object())  # an administrator's Rebuild with AI
+    b.matcher = m
+    b.budget = 10
+    import time as _t
+    b.deadline = _t.monotonic() + 6  # the AI gets ~1 s before the 5 s safety margin
+    started = _t.monotonic()
+    final = await b.graph().ainvoke({"threat": profile("SQL_INJECTION"), "surface": "WEB", "mode": "build",
+                                     "patterns": rows, "attempt": 0, "refined": False, "history": []})
+    assert _t.monotonic() - started < 8
+    assert final["author"] == "template" and final["report"]["passed"]

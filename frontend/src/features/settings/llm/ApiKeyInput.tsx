@@ -39,7 +39,7 @@ export const ApiKeyInput: React.FC<ApiKeyInputProps> = ({
           autoComplete="new-password"
           spellCheck={false}
           data-1p-ignore
-          className="w-full bg-[#181D29] border border-white/[0.08] text-xs text-neutral-200 font-mono rounded-lg pl-9 pr-10 py-2.5 focus:outline-none focus:border-indigo-500 disabled:opacity-50"
+          className="w-full bg-raised border border-white/[0.08] text-xs text-neutral-200 font-mono rounded-lg pl-9 pr-10 py-2.5 focus:outline-none focus:border-indigo-500 disabled:opacity-50"
         />
         <button
           type="button"

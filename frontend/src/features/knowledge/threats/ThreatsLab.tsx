@@ -104,7 +104,7 @@ const ThreatList: React.FC<{
   }, [threats, filter, search]);
 
   return (
-    <aside className="rounded-xl bg-[#12151E] border border-white/[0.06] flex flex-col min-h-0" aria-label="Threats">
+    <aside className="rounded-xl bg-panel border border-white/[0.06] flex flex-col min-h-0" aria-label="Threats">
       <div className="p-3 space-y-2 border-b border-white/[0.06]">
         <SearchInput value={search} onChange={setSearch} placeholder="Search threats..." />
         <div className="flex flex-wrap gap-1" role="group" aria-label="Filter threats">
@@ -116,7 +116,7 @@ const ThreatList: React.FC<{
               onClick={() => setFilter(f.key)}
               className={clsx(
                 'px-2 py-0.5 rounded-md text-[10px] border transition-colors',
-                filter === f.key ? 'bg-emerald-600 border-emerald-500 text-white' : 'border-white/[0.08] text-neutral-400 hover:text-white'
+                filter === f.key ? 'bg-emerald-600 border-emerald-500 text-on-accent' : 'border-white/[0.08] text-neutral-400 hover:text-white'
               )}
             >
               {f.label}
@@ -175,7 +175,7 @@ const ThreatProfile: React.FC<{ threat: ThreatDetail }> = ({ threat }) => {
   const detections = threat.patterns.filter((p) => p.kind !== 'WATCH');
   return (
     <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-      <section className="rounded-xl bg-[#12151E] border border-white/[0.06] p-4" aria-labelledby="procedure-title">
+      <section className="rounded-xl bg-panel border border-white/[0.06] p-4" aria-labelledby="procedure-title">
         <h4 id="procedure-title" className="text-xs font-semibold text-white">How attackers do it</h4>
         {threat.description && <p className="mt-1 text-[11px] text-neutral-400 leading-relaxed">{threat.description}</p>}
         {threat.procedure.length > 0 ? (
@@ -203,7 +203,7 @@ const ThreatProfile: React.FC<{ threat: ThreatDetail }> = ({ threat }) => {
           </div>
         )}
       </section>
-      <section className="rounded-xl bg-[#12151E] border border-white/[0.06] p-4" aria-labelledby="threat-detections-title">
+      <section className="rounded-xl bg-panel border border-white/[0.06] p-4" aria-labelledby="threat-detections-title">
         <h4 id="threat-detections-title" className="text-xs font-semibold text-white">
           Detections <span className="font-mono text-neutral-500">{detections.length}</span>
         </h4>
@@ -365,7 +365,7 @@ const EmulationWorkbench: React.FC<{ threat: ThreatDetail; surface: EmulationSur
       </div>
 
       {/* Header + approval */}
-      <div className={clsx('rounded-xl border p-3', pending ? 'border-[#fbb315]/40 bg-[#fbb315]/[0.05]' : 'border-white/[0.06] bg-[#12151E]')}>
+      <div className={clsx('rounded-xl border p-3', pending ? 'border-[#fbb315]/40 bg-[#fbb315]/[0.05]' : 'border-white/[0.06] bg-panel')}>
         <div className="flex flex-wrap items-center gap-2">
           <Code2 className="w-4 h-4 text-indigo-300" aria-hidden />
           <span className="text-sm font-semibold text-white">{current.name}</span>
@@ -400,13 +400,13 @@ const EmulationWorkbench: React.FC<{ threat: ThreatDetail; surface: EmulationSur
                   onChange={(e) => setReviewNote(e.target.value)}
                   placeholder="Review note (optional)"
                   aria-label="Review note"
-                  className="flex-1 min-w-[180px] rounded-md bg-[#0E1118] border border-white/[0.08] px-2 py-1 text-xs text-neutral-200 focus:outline-none focus:border-emerald-500"
+                  className="flex-1 min-w-[180px] rounded-md bg-panel-2 border border-white/[0.08] px-2 py-1 text-xs text-neutral-200 focus:outline-none focus:border-emerald-500"
                 />
                 <button
                   type="button"
                   onClick={() => approve.mutate()}
                   disabled={approve.isPending}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-medium text-on-accent bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50"
                 >
                   <BadgeCheck className="w-3.5 h-3.5" /> Approve &amp; publish
                 </button>
@@ -446,7 +446,7 @@ const EmulationWorkbench: React.FC<{ threat: ThreatDetail; surface: EmulationSur
                 type="button"
                 onClick={() => run.mutate()}
                 disabled={run.isPending}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium text-white bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium text-on-accent bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50"
               >
                 <Play className={clsx('w-3.5 h-3.5', run.isPending && 'animate-pulse')} /> {run.isPending ? 'Running…' : 'Run in sandbox'}
               </button>
@@ -477,13 +477,13 @@ const EmulationWorkbench: React.FC<{ threat: ThreatDetail; surface: EmulationSur
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="What did you change? (optional)"
                 aria-label="Change note"
-                className="flex-1 min-w-[200px] rounded-md bg-[#0E1118] border border-white/[0.08] px-2 py-1 text-xs text-neutral-200 focus:outline-none focus:border-indigo-500"
+                className="flex-1 min-w-[200px] rounded-md bg-panel-2 border border-white/[0.08] px-2 py-1 text-xs text-neutral-200 focus:outline-none focus:border-indigo-500"
               />
               <button
                 type="button"
                 onClick={() => save.mutate()}
                 disabled={save.isPending || draft.trim() === emu.code.trim()}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-medium text-on-accent bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50"
               >
                 <Save className="w-3.5 h-3.5" /> Save as v{Math.max(...versions.map((v) => v.version)) + 1} &amp; verify
               </button>
@@ -514,7 +514,7 @@ const EmulationWorkbench: React.FC<{ threat: ThreatDetail; surface: EmulationSur
       {/* AI rewrite */}
       {isAdmin && !editing && threat.kind === 'ATTACK' && (
         <form
-          className="rounded-xl border border-white/[0.06] bg-[#12151E] p-3"
+          className="rounded-xl border border-white/[0.06] bg-panel p-3"
           onSubmit={(e) => {
             e.preventDefault();
             if (instruction.trim().length >= 3) rewrite.mutate();
@@ -533,12 +533,12 @@ const EmulationWorkbench: React.FC<{ threat: ThreatDetail; surface: EmulationSur
               onChange={(e) => setInstruction(e.target.value)}
               maxLength={1000}
               placeholder="e.g. rotate more attacker addresses and add a slow low-volume phase"
-              className="flex-1 min-w-[240px] rounded-md bg-[#0E1118] border border-white/[0.08] px-2.5 py-1.5 text-xs text-neutral-200 focus:outline-none focus:border-emerald-500"
+              className="flex-1 min-w-[240px] rounded-md bg-panel-2 border border-white/[0.08] px-2.5 py-1.5 text-xs text-neutral-200 focus:outline-none focus:border-emerald-500"
             />
             <button
               type="submit"
               disabled={rewrite.isPending || instruction.trim().length < 3}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-medium text-on-accent bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50"
             >
               <Sparkles className="w-3.5 h-3.5" /> Rewrite
             </button>
@@ -671,7 +671,7 @@ const ThreatDetailPane: React.FC<{ id: string; emuParam: string | null; setEmu: 
                   onClick={() => setSurface(s)}
                   className={clsx(
                     'px-2.5 py-1 rounded-md text-[11px] border',
-                    active === s ? 'bg-indigo-600 border-indigo-500 text-white' : 'border-white/[0.08] text-neutral-400 hover:text-white'
+                    active === s ? 'bg-indigo-600 border-indigo-500 text-on-accent' : 'border-white/[0.08] text-neutral-400 hover:text-white'
                   )}
                 >
                   {s === 'WEB' ? 'Web access logs' : 'Security events'}
@@ -718,7 +718,7 @@ export const ThreatsLab: React.FC = () => {
           { label: 'Live emulations', value: threats.reduce((n, t) => n + Object.values(t.emulations).filter((s) => s?.approved != null).length, 0) },
           { label: 'Awaiting approval', value: pending, warn: pending > 0 },
         ].map((k) => (
-          <div key={k.label} className="p-3 rounded-xl bg-[#12151E] border border-white/[0.06]">
+          <div key={k.label} className="p-3 rounded-xl bg-panel border border-white/[0.06]">
             <div className="text-[10px] uppercase tracking-wider text-neutral-500 font-mono">{k.label}</div>
             <div className={clsx('text-xl font-semibold font-mono mt-1', k.warn ? 'text-[#fdd27a]' : 'text-white')}>{k.value}</div>
           </div>

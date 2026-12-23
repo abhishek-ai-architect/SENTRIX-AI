@@ -112,7 +112,7 @@ export const ProfileSettingsPage: React.FC = () => {
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 placeholder="••••••••••••"
-                className="w-full bg-[#181D29] border border-white/[0.08] text-xs text-neutral-200 rounded-lg p-2.5 focus:outline-none focus:border-indigo-500"
+                className="w-full bg-raised border border-white/[0.08] text-xs text-neutral-200 rounded-lg p-2.5 focus:outline-none focus:border-indigo-500"
               />
             </div>
             <div>
@@ -126,7 +126,7 @@ export const ProfileSettingsPage: React.FC = () => {
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="••••••••••••"
-                className="w-full bg-[#181D29] border border-white/[0.08] text-xs text-neutral-200 rounded-lg p-2.5 focus:outline-none focus:border-indigo-500"
+                className="w-full bg-raised border border-white/[0.08] text-xs text-neutral-200 rounded-lg p-2.5 focus:outline-none focus:border-indigo-500"
               />
             </div>
             <div>
@@ -140,7 +140,7 @@ export const ProfileSettingsPage: React.FC = () => {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="••••••••••••"
-                className="w-full bg-[#181D29] border border-white/[0.08] text-xs text-neutral-200 rounded-lg p-2.5 focus:outline-none focus:border-indigo-500"
+                className="w-full bg-raised border border-white/[0.08] text-xs text-neutral-200 rounded-lg p-2.5 focus:outline-none focus:border-indigo-500"
               />
             </div>
           </PremiumCardBody>

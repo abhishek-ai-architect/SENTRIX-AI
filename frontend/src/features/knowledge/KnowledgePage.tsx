@@ -196,16 +196,16 @@ export const KnowledgePage: React.FC = () => {
             </>
           );
           return to ? (
-            <Link key={label} to={to} className="p-3 rounded-xl bg-[#12151E] border border-white/[0.06] hover:border-emerald-500/40 transition-colors">
+            <Link key={label} to={to} className="p-3 rounded-xl bg-panel border border-white/[0.06] hover:border-emerald-500/40 transition-colors">
               {body}
             </Link>
           ) : (
-            <div key={label} className="p-3 rounded-xl bg-[#12151E] border border-white/[0.06]">
+            <div key={label} className="p-3 rounded-xl bg-panel border border-white/[0.06]">
               {body}
             </div>
           );
         })}
-        <div className="p-3 rounded-xl bg-[#12151E] border border-white/[0.06]">
+        <div className="p-3 rounded-xl bg-panel border border-white/[0.06]">
           <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-neutral-500 font-mono">
             <Cpu className="w-3.5 h-3.5" />
             Embedding model
@@ -221,7 +221,7 @@ export const KnowledgePage: React.FC = () => {
       </div>
 
       {/* Retrieval playground */}
-      <div className="rounded-xl bg-[#12151E] border border-white/[0.06]">
+      <div className="rounded-xl bg-panel border border-white/[0.06]">
         <button
           type="button"
           onClick={() => setPlaygroundOpen((v) => !v)}
@@ -243,7 +243,7 @@ export const KnowledgePage: React.FC = () => {
       </div>
 
       {/* Filters */}
-      <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-[#12151E] border border-white/[0.06]">
+      <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-panel border border-white/[0.06]">
         <SearchInput value={searchQuery} onChange={setSearchQuery} placeholder="Filter by title, file name or content..." />
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex flex-wrap gap-1" role="group" aria-label="Filter by training status">
@@ -256,7 +256,7 @@ export const KnowledgePage: React.FC = () => {
                 className={clsx(
                   'px-2.5 py-1 rounded-md text-[11px] border transition-colors',
                   statusFilter === s
-                    ? 'bg-indigo-600 border-indigo-500 text-white'
+                    ? 'bg-indigo-600 border-indigo-500 text-on-accent'
                     : 'border-white/[0.08] text-neutral-400 hover:text-white'
                 )}
               >
@@ -270,7 +270,7 @@ export const KnowledgePage: React.FC = () => {
             value={selectedCategory}
             onChange={(e) => setSelectedCategory(e.target.value)}
             aria-label="Filter by category"
-            className="bg-[#181D29] border border-white/[0.08] text-xs text-neutral-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-indigo-500"
+            className="bg-raised border border-white/[0.08] text-xs text-neutral-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-indigo-500"
           >
             <option value="">All Categories</option>
             {KNOWLEDGE_CATEGORIES.map((c) => (
@@ -286,7 +286,7 @@ export const KnowledgePage: React.FC = () => {
       {isLoading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="p-5 bg-[#12151E] border border-white/[0.06] rounded-xl space-y-3">
+            <div key={i} className="p-5 bg-panel border border-white/[0.06] rounded-xl space-y-3">
               <SkeletonLoader className="h-5 w-3/4" />
               <SkeletonLoader className="h-16 w-full" />
               <SkeletonLoader className="h-4 w-1/2" />
@@ -294,7 +294,7 @@ export const KnowledgePage: React.FC = () => {
           ))}
         </div>
       ) : filteredDocs.length === 0 ? (
-        <div className="p-10 text-center rounded-xl bg-[#12151E] border border-white/[0.06]">
+        <div className="p-10 text-center rounded-xl bg-panel border border-white/[0.06]">
           <FileText className="w-8 h-8 mx-auto text-neutral-600 mb-2" />
           <p className="text-sm text-neutral-300">No documents match these filters.</p>
           {canEdit && (
@@ -423,7 +423,7 @@ export const KnowledgePage: React.FC = () => {
             onChange={(e) => setWipeConfirm(e.target.value)}
             aria-label="Type DELETE ALL to confirm"
             autoComplete="off"
-            className="mt-1.5 w-full rounded-lg bg-[#0E1118] border border-white/[0.1] px-2.5 py-1.5 font-mono text-xs text-white focus:outline-none focus:border-red-500"
+            className="mt-1.5 w-full rounded-lg bg-panel-2 border border-white/[0.1] px-2.5 py-1.5 font-mono text-xs text-white focus:outline-none focus:border-red-500"
           />
         </label>
         {wipe.isError && (

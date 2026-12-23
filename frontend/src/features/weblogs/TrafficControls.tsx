@@ -94,7 +94,7 @@ export const TrafficControls: React.FC<{
             }}
             className={clsx('relative shrink-0 w-8 h-[18px] rounded-full transition-colors', on ? 'bg-amber-500' : 'bg-white/[0.12]')}
           >
-            <span className={clsx('absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white transition-all', on ? 'left-[16px]' : 'left-[2px]')} />
+            <span className={clsx('absolute top-[2px] w-[14px] h-[14px] rounded-full bg-on-accent transition-all', on ? 'left-[16px]' : 'left-[2px]')} />
           </button>
         </div>
         <div className="mt-2 flex items-center gap-2">

@@ -330,6 +330,32 @@ async def _deliver(db: AsyncSession, row: EmailSettings, cfg: mail.SmtpConfig, e
     return status != "FAILED"
 
 
+KICK_KEY = "sentrix:email-alerts:kick"
+KICK_DELAY_SECONDS = 2
+
+
+async def kick_email_dispatch() -> bool:
+    """Queue an alert sweep a couple of seconds from now, so a new incident is emailed right away
+    instead of at the next 20 s beat. One kick per window: a burst that opens five incidents queues
+    one sweep, which sees all five. Never raises: the beat is the fallback."""
+    try:
+        import redis.asyncio as aioredis
+
+        client = aioredis.from_url(settings.REDIS_URL, socket_connect_timeout=1, socket_timeout=1)
+        try:
+            if not await client.set(KICK_KEY, "1", nx=True, ex=KICK_DELAY_SECONDS):
+                return False
+        finally:
+            await client.aclose()
+        from app.workers.tasks import dispatch_email_alerts_task
+
+        dispatch_email_alerts_task.apply_async(countdown=KICK_DELAY_SECONDS, retry=False)
+        return True
+    except Exception as exc:  # no Redis or broker: the beat sends it within 20 s
+        logger.debug("Email kick skipped: %s", exc)
+        return False
+
+
 async def send_pending_alerts(session_factory) -> Dict[str, int]:
     """Apply the notification rules to recent incidents and email what is due.
 
@@ -493,8 +519,9 @@ async def activity(db: AsyncSession, minutes: int = 60, limit: int = 12) -> Dict
 
     since = _now() - timedelta(minutes=minutes)
     row = await db.get(EmailSettings, SETTINGS_ID)
-    sent = (await db.execute(select(NotificationDelivery).where(and_(NotificationDelivery.created_at >= since,
-                                                                     NotificationDelivery.status != "SKIPPED"))
+    # every outcome (SENT, FAILED, SKIPPED): the floor acts out sent and bounced emails only, and its
+    # Detected list says per incident whether an alert went out
+    sent = (await db.execute(select(NotificationDelivery).where(NotificationDelivery.created_at >= since)
                              .order_by(NotificationDelivery.created_at.desc()).limit(limit))).scalars().all()
     reps = (await db.execute(select(Report).where(and_(Report.source == "AUTO", Report.created_at >= since,
                                                        Report.severity.in_(["CRITICAL", "HIGH"])))

@@ -70,6 +70,10 @@ export function useWebLogStream(paused: boolean) {
         setStatus(event.status);
         return;
       }
+      if (event.type === 'campaign') {
+        setStatus((s) => (s ? { ...s, campaign: event.campaign } : s));
+        return;
+      }
       if (event.type === 'cleared') {
         store.current = [];
         pendingRef.current = 0;

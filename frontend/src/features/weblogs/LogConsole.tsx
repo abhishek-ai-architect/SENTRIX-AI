@@ -112,7 +112,7 @@ export const LogConsole: React.FC<{
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter: path, IP, status, UA, signature…"
             aria-label="Filter logs"
-            className="w-64 bg-[#0B0D12] border border-white/[0.08] rounded-md pl-8 pr-7 py-1.5 text-xs text-white placeholder:text-neutral-500 focus:outline-none focus:border-indigo-500"
+            className="w-64 bg-sunken border border-white/[0.08] rounded-md pl-8 pr-7 py-1.5 text-xs text-white placeholder:text-neutral-500 focus:outline-none focus:border-indigo-500"
           />
           {search && (
             <button type="button" aria-label="Clear filter" onClick={() => setSearch('')} className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-neutral-500 hover:text-white">
@@ -190,7 +190,7 @@ export const LogConsole: React.FC<{
       </div>
 
       {/* Column header */}
-      <div className="grid grid-cols-[96px_80px_48px_56px_minmax(0,1fr)_70px_110px_minmax(0,0.75fr)] gap-2 px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider text-neutral-500 border-b border-white/[0.06] bg-[#0E1118]" role="row">
+      <div className="grid grid-cols-[96px_80px_48px_56px_minmax(0,1fr)_70px_110px_minmax(0,0.75fr)] gap-2 px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider text-neutral-500 border-b border-white/[0.06] bg-panel-2" role="row">
         <span role="columnheader">Time</span>
         <span role="columnheader">Level</span>
         <span role="columnheader">Status</span>
@@ -257,7 +257,7 @@ export const LogConsole: React.FC<{
           <button
             type="button"
             onClick={() => setFollow(true)}
-            className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-indigo-600 text-white text-xs font-semibold shadow-lg hover:bg-indigo-500"
+            className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-indigo-600 text-on-accent text-xs font-semibold shadow-lg hover:bg-indigo-500"
           >
             <ArrowDownToLine className="w-3.5 h-3.5" /> Jump to latest
           </button>

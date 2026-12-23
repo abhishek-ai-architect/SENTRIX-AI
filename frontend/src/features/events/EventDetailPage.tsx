@@ -127,7 +127,7 @@ export const EventDetailPage: React.FC = () => {
             </div>
           </PremiumCardHeader>
           <PremiumCardBody>
-            <pre className="p-4 rounded-xl bg-[#090B10] border border-white/[0.06] text-xs font-mono text-emerald-300 overflow-x-auto max-h-[400px]">
+            <pre className="p-4 rounded-xl bg-sunken border border-white/[0.06] text-xs font-mono text-emerald-300 overflow-x-auto max-h-[400px]">
               {JSON.stringify(event.payload_json, null, 2)}
             </pre>
           </PremiumCardBody>

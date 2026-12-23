@@ -186,7 +186,7 @@ const StageNode: React.FC<{ stageKey: string; state: StageState; index: number; 
       <motion.span
         className={clsx(
           'relative w-12 h-12 rounded-full flex items-center justify-center border-2 transition-colors duration-500',
-          state === 'active' ? 'bg-[#1b2034]' : '',
+          state === 'active' ? 'bg-raised' : '',
           NODE_STYLE[state]
         )}
         initial={false}
@@ -209,7 +209,7 @@ const StageNode: React.FC<{ stageKey: string; state: StageState; index: number; 
         {state === 'done' && (
           <motion.span
             key="check"
-            className="absolute -right-1 -bottom-1 w-5 h-5 rounded-full bg-emerald-500 text-[#0b0f17] flex items-center justify-center ring-2 ring-[#151924]"
+            className="absolute -right-1 -bottom-1 w-5 h-5 rounded-full bg-emerald-500 text-[#0b0f17] flex items-center justify-center ring-2 ring-panel"
             initial={reduce ? false : { scale: 0, rotate: -90 }}
             animate={{ scale: 1, rotate: 0 }}
             exit={{ scale: 0 }}
@@ -220,7 +220,7 @@ const StageNode: React.FC<{ stageKey: string; state: StageState; index: number; 
         )}
       </AnimatePresence>
       {state === 'pending' && (
-        <span className="absolute -right-1 -bottom-1 w-5 h-5 rounded-full bg-[#1d2230] border border-white/[0.08] text-[9px] font-mono text-neutral-500 flex items-center justify-center">
+        <span className="absolute -right-1 -bottom-1 w-5 h-5 rounded-full bg-raised border border-white/[0.08] text-[9px] font-mono text-neutral-500 flex items-center justify-center">
           {index + 1}
         </span>
       )}

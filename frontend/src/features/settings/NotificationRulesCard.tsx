@@ -50,7 +50,7 @@ const ModePicker: React.FC<{ value: NotificationMode; onChange: (m: Notification
   <div className="inline-flex rounded-lg border border-white/[0.1] p-0.5" role="radiogroup" aria-label={label}>
     {MODES.map((m) => (
       <button key={m.id} type="button" role="radio" aria-checked={value === m.id} onClick={() => onChange(m.id)}
-        className={clsx('px-2.5 py-1 rounded-md text-[11px] whitespace-nowrap', value === m.id ? (m.id === 'OFF' ? 'bg-neutral-600 text-white' : 'bg-indigo-600 text-white') : 'text-neutral-400 hover:text-white')}>
+        className={clsx('px-2.5 py-1 rounded-md text-[11px] whitespace-nowrap', value === m.id ? (m.id === 'OFF' ? 'bg-neutral-600 text-white' : 'bg-indigo-600 text-on-accent') : 'text-neutral-400 hover:text-white')}>
         {m.label}
       </button>
     ))}
@@ -61,10 +61,10 @@ const RepeatFields: React.FC<{ rule: NotificationRule; onChange: (r: Notificatio
   <div className="flex items-center gap-1.5 text-[11.5px] text-neutral-300">
     <input type="number" min={2} max={1000} aria-label={`${label} detections`} value={rule.count}
       onChange={(e) => onChange({ ...rule, count: Math.max(2, Math.min(1000, Number(e.target.value) || 2)) })}
-      className="w-16 rounded-md bg-[#0E1118] border border-white/[0.1] px-2 py-1 text-[12px] text-neutral-100" />
+      className="w-16 rounded-md bg-panel-2 border border-white/[0.1] px-2 py-1 text-[12px] text-neutral-100" />
     <span>detections within</span>
     <select aria-label={`${label} window`} value={rule.window_minutes} onChange={(e) => onChange({ ...rule, window_minutes: Number(e.target.value) })}
-      className="rounded-md bg-[#0E1118] border border-white/[0.1] px-2 py-1 text-[12px] text-neutral-100">
+      className="rounded-md bg-panel-2 border border-white/[0.1] px-2 py-1 text-[12px] text-neutral-100">
       {Array.from(new Set([...WINDOWS, rule.window_minutes])).sort((a, b) => a - b).map((w) => <option key={w} value={w}>{windowLabel(w)}</option>)}
     </select>
   </div>
@@ -103,7 +103,7 @@ export const NotificationRulesCard: React.FC<{ view: EmailSettingsView }> = ({ v
   const summary = editing ? describeRules(draft) : view.rules_summary ?? describeRules(stored);
 
   return (
-    <section className="rounded-xl border border-white/[0.08] bg-[#12151E] p-4" aria-label="Notification rules">
+    <section className="rounded-xl border border-white/[0.08] bg-panel p-4" aria-label="Notification rules">
       <div className="flex items-start gap-2.5">
         <BellRing className="w-4 h-4 text-indigo-300 mt-0.5" />
         <div className="flex-1">
@@ -164,7 +164,7 @@ export const NotificationRulesCard: React.FC<{ view: EmailSettingsView }> = ({ v
               ))}
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <select aria-label="Threat to add" value={pick} onChange={(e) => setPick(e.target.value)} className="rounded-md bg-[#0E1118] border border-white/[0.1] px-2 py-1.5 text-[12px] text-neutral-100 min-w-[240px]">
+              <select aria-label="Threat to add" value={pick} onChange={(e) => setPick(e.target.value)} className="rounded-md bg-panel-2 border border-white/[0.1] px-2 py-1.5 text-[12px] text-neutral-100 min-w-[240px]">
                 <option value="">Choose a learned threat…</option>
                 {available.map((t) => <option key={t.key} value={t.key}>{t.name} ({t.severity})</option>)}
               </select>
@@ -175,7 +175,7 @@ export const NotificationRulesCard: React.FC<{ view: EmailSettingsView }> = ({ v
           <div className="flex flex-wrap items-center gap-2 text-[12px] text-neutral-300">
             <span>After a repeated-activity email, stay quiet for</span>
             <select aria-label="Cooldown" value={draft.cooldown_minutes} onChange={(e) => setDraft((d) => ({ ...d, cooldown_minutes: Number(e.target.value) }))}
-              className="rounded-md bg-[#0E1118] border border-white/[0.1] px-2 py-1 text-[12px] text-neutral-100">
+              className="rounded-md bg-panel-2 border border-white/[0.1] px-2 py-1 text-[12px] text-neutral-100">
               {Array.from(new Set([...WINDOWS, draft.cooldown_minutes])).sort((a, b) => a - b).map((w) => <option key={w} value={w}>{windowLabel(w)}</option>)}
             </select>
             <span className="text-neutral-500">(at least one window)</span>
@@ -190,7 +190,7 @@ export const NotificationRulesCard: React.FC<{ view: EmailSettingsView }> = ({ v
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => save.mutate()} disabled={save.isPending} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 px-4 py-2 text-[12px] font-semibold text-white disabled:opacity-50">
+            <button type="button" onClick={() => save.mutate()} disabled={save.isPending} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 px-4 py-2 text-[12px] font-semibold text-on-accent disabled:opacity-50">
               {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Save rules
             </button>
             <button type="button" onClick={() => { setEditing(false); setDraft(stored); }} className="rounded-lg border border-white/[0.1] px-3 py-2 text-[12px] text-neutral-300 hover:text-white">Cancel</button>

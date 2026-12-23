@@ -33,13 +33,13 @@ export function DataTable<TData, TValue>({
   });
 
   return (
-    <div className="w-full overflow-hidden border border-white/[0.07] rounded-xl bg-[#12151E]">
+    <div className="w-full overflow-hidden border border-white/[0.07] rounded-xl bg-panel">
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse text-xs">
           {/* Header */}
           <thead>
             {table.getHeaderGroups().map((headerGroup) => (
-              <tr key={headerGroup.id} className="border-b border-white/[0.08] bg-[#161B27]">
+              <tr key={headerGroup.id} className="border-b border-white/[0.08] bg-panel">
                 {headerGroup.headers.map((header) => {
                   return (
                     <th

@@ -209,6 +209,30 @@ class IncidentService:
         return incident
 
     @staticmethod
+    async def _event_timeline(db: AsyncSession, hours: int = 24, now: Optional[datetime] = None) -> List[Dict[str, Any]]:
+        """Security events ingested per hour over the last `hours` hours, oldest first, empty hours as 0."""
+        now = now or datetime.now(timezone.utc)
+        end = now.replace(minute=0, second=0, microsecond=0)
+        start = end - timedelta(hours=hours - 1)
+        bucket = func.date_trunc("hour", SecurityEvent.created_at)
+        res = await db.execute(
+            select(bucket, func.count(SecurityEvent.id))
+            .where(SecurityEvent.created_at >= start)
+            .group_by(bucket)
+        )
+        counts: Dict[datetime, int] = {}
+        for hour, n in res.all():
+            if hour is None:
+                continue
+            if hour.tzinfo is None:
+                hour = hour.replace(tzinfo=timezone.utc)
+            counts[hour.astimezone(timezone.utc)] = int(n)
+        return [
+            {"timestamp": (start + timedelta(hours=i)).isoformat(), "count": counts.get(start + timedelta(hours=i), 0)}
+            for i in range(hours)
+        ]
+
+    @staticmethod
     async def get_dashboard_metrics(db: AsyncSession) -> Dict[str, Any]:
         """Aggregate real-time metrics for the Apple-inspired SOC overview dashboard."""
         # Total security events
@@ -273,7 +297,10 @@ class IncidentService:
             for inc in rec_res.scalars().all()
         ]
 
+        event_timeline = await IncidentService._event_timeline(db)
+
         return {
+            "event_timeline": event_timeline,
             "total_events": total_events,
             "active_incidents": active_incidents,
             "critical_incidents": critical_incidents,

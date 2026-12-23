@@ -32,7 +32,7 @@ export const WatchAgentsPrompt: React.FC = () => {
         <button
           type="button"
           onClick={() => close(false)}
-          className="text-left rounded-xl border border-white/[0.08] bg-[#12151E] p-3 hover:border-white/20"
+          className="text-left rounded-xl border border-white/[0.08] bg-panel p-3 hover:border-white/20"
         >
           <ScrollText className="w-5 h-5 text-indigo-300 mb-2" aria-hidden />
           <div className="text-[13px] font-semibold text-white">See live logs here</div>

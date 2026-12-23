@@ -15,9 +15,9 @@ export const PremiumCard: React.FC<PremiumCardProps> = ({
   ...props
 }) => {
   const variantStyles = {
-    default: 'bg-[#12151E] border border-white/[0.07] shadow-lg shadow-black/40',
-    elevated: 'bg-[#171C28] border border-white/[0.1] shadow-xl shadow-black/60',
-    subtle: 'bg-[#0E1017] border border-white/[0.04]',
+    default: 'bg-panel border border-white/[0.07] shadow-lg shadow-black/40',
+    elevated: 'bg-raised border border-white/[0.1] shadow-xl shadow-black/60',
+    subtle: 'bg-panel-2 border border-white/[0.04]',
   };
 
   return (
@@ -26,7 +26,7 @@ export const PremiumCard: React.FC<PremiumCardProps> = ({
         clsx(
           'rounded-xl overflow-hidden transition-all duration-200',
           variantStyles[variant],
-          hoverEffect && 'hover:border-white/[0.15] hover:bg-[#161B27]',
+          hoverEffect && 'hover:border-white/[0.15] hover:bg-panel',
           className
         )
       )}

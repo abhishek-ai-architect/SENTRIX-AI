@@ -199,7 +199,7 @@ export const KnowledgeDetailPage: React.FC = () => {
                 onClick={() => setTab(key)}
                 className={clsx(
                   'flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs transition-colors',
-                  tab === key ? 'bg-indigo-600 text-white' : 'text-neutral-400 hover:text-white hover:bg-white/[0.04]'
+                  tab === key ? 'bg-indigo-600 text-on-accent' : 'text-neutral-400 hover:text-white hover:bg-white/[0.04]'
                 )}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -210,7 +210,7 @@ export const KnowledgeDetailPage: React.FC = () => {
         </PremiumCardHeader>
         <PremiumCardBody>
           {tab === 'content' && (
-            <div className="p-6 rounded-xl bg-[#090B10] border border-white/[0.06] text-xs font-mono text-neutral-300 whitespace-pre-wrap leading-relaxed max-h-[70vh] overflow-auto">
+            <div className="p-6 rounded-xl bg-sunken border border-white/[0.06] text-xs font-mono text-neutral-300 whitespace-pre-wrap leading-relaxed max-h-[70vh] overflow-auto">
               {doc.content}
             </div>
           )}
@@ -223,7 +223,7 @@ export const KnowledgeDetailPage: React.FC = () => {
             ) : (
               <ol className="space-y-3">
                 {chunks.map((c) => (
-                  <li key={c.id} className="p-3 rounded-lg bg-[#090B10] border border-white/[0.06]">
+                  <li key={c.id} className="p-3 rounded-lg bg-sunken border border-white/[0.06]">
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5 text-[10px] font-mono text-neutral-500">
                       <span>
                         #{c.chunk_order + 1}
@@ -252,7 +252,7 @@ export const KnowledgeDetailPage: React.FC = () => {
                   </h4>
                   <ul className="space-y-1.5 max-h-[60vh] overflow-auto pr-1">
                     {graph.entities.map((e) => (
-                      <li key={e.id} className="p-2 rounded-lg bg-[#090B10] border border-white/[0.06]">
+                      <li key={e.id} className="p-2 rounded-lg bg-sunken border border-white/[0.06]">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs text-white font-medium">{e.name}</span>
                           <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-indigo-500/10 border border-indigo-500/30 text-indigo-300">
@@ -273,7 +273,7 @@ export const KnowledgeDetailPage: React.FC = () => {
                   </h4>
                   <ul className="space-y-1.5 max-h-[60vh] overflow-auto pr-1">
                     {graph.relations.map((r) => (
-                      <li key={r.id} className="p-2 rounded-lg bg-[#090B10] border border-white/[0.06]">
+                      <li key={r.id} className="p-2 rounded-lg bg-sunken border border-white/[0.06]">
                         <div className="text-xs text-white">
                           {r.src_name} <span className="text-neutral-500">↔</span> {r.tgt_name}
                           <span className="ml-2 text-[10px] font-mono text-neutral-500">w={r.weight}</span>

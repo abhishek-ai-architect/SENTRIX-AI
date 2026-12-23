@@ -258,7 +258,7 @@ export const AiModelSettingsPage: React.FC = () => {
                   'text-left p-3 rounded-xl border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/70',
                   selected
                     ? 'border-indigo-500/50 bg-indigo-600/[0.1]'
-                    : 'border-white/[0.07] bg-[#12151E] hover:border-white/[0.15]'
+                    : 'border-white/[0.07] bg-panel hover:border-white/[0.15]'
                 )}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -338,7 +338,7 @@ export const AiModelSettingsPage: React.FC = () => {
                 disabled={!isAdmin}
                 spellCheck={false}
                 placeholder="Select above or type any model ID supported by the provider"
-                className="w-full bg-[#181D29] border border-white/[0.08] text-xs text-neutral-200 font-mono rounded-lg p-2.5 focus:outline-none focus:border-indigo-500 disabled:opacity-50"
+                className="w-full bg-raised border border-white/[0.08] text-xs text-neutral-200 font-mono rounded-lg p-2.5 focus:outline-none focus:border-indigo-500 disabled:opacity-50"
               />
             </div>
           )}
@@ -381,7 +381,7 @@ export const AiModelSettingsPage: React.FC = () => {
                 onChange={(e) => setBaseUrl(e.target.value)}
                 disabled={!isAdmin}
                 placeholder={provider.default_base_url ?? 'http://localhost:11434'}
-                className="w-full bg-[#181D29] border border-white/[0.08] text-xs text-neutral-200 font-mono rounded-lg p-2.5 focus:outline-none focus:border-indigo-500 disabled:opacity-50"
+                className="w-full bg-raised border border-white/[0.08] text-xs text-neutral-200 font-mono rounded-lg p-2.5 focus:outline-none focus:border-indigo-500 disabled:opacity-50"
               />
               <p className="text-[11px] text-neutral-500 mt-1">
                 {provider.id === 'deepseek' ? (

@@ -21,6 +21,8 @@ class User(Base, TimestampMixin):
     role: Mapped[str] = mapped_column(String(32), default="analyst", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     require_password_change: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # colour theme: "system" follows the operating system, else "light" or "dark"
+    theme: Mapped[str] = mapped_column(String(8), default="system", server_default="system", nullable=False)
 
     # Relationships
     refresh_sessions: Mapped[List["RefreshSession"]] = relationship(

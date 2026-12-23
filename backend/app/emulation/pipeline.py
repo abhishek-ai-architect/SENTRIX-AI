@@ -1,5 +1,12 @@
 """Build, fix and verify emulations: a bounded LangGraph loop with an approval gate.
 
+Training is **template-first**: the first version of a new threat's emulation is built from the
+detections SENTRIX just learned (``app.emulation.template``, no AI, about a second) and verified
+without the AI judge. AI-written code is used only when no template can be built, or when an
+administrator asks for it (Rebuild with AI, rewrite); those runs have a hard time budget
+(EMULATION_AI_BUDGET_SECONDS) and at most EMULATION_MAX_ATTEMPTS attempts, and a rebuild falls back
+to the template when the AI fails or runs out of time.
+
     author ──► verify ──► finish            (passed: AWAITING_APPROVAL)
       ▲          │
       │          ├─ detection miss, output faithful ──► refine_detections ──► verify   (once)
@@ -14,12 +21,15 @@ administrator's approval before any simulator can run it.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from typing import Any, Dict, List, Optional, TypedDict
 
 from app.core.config import settings
 from app.emulation import agents
 from app.emulation import service as svc
+from app.emulation import template
 from app.emulation.scoring import private_matcher
 from app.emulation.verify import verify
 from app.learning.validation import validate_all
@@ -47,18 +57,36 @@ class BuildState(TypedDict, total=False):
     history: List[Dict[str, Any]]
     best: Optional[Dict[str, Any]]   # best verified attempt so far: {code, meta, author, report, sample}
     refine_added: int
+    template_tried: bool
     done: bool
 
 
 class Builder:
     """Runs the graph for one (threat, surface) with a session factory and an optional model."""
 
-    def __init__(self, factory, runtime, run_id: Optional[str] = None):
+    def __init__(self, factory, runtime, run_id: Optional[str] = None, template_first: bool = False):
         self.factory = factory
         self.runtime = runtime
         self.run_id = run_id
+        self.template_first = template_first
         self.max_attempts = max(1, settings.EMULATION_MAX_ATTEMPTS)
+        self.budget = max(10, settings.EMULATION_AI_BUDGET_SECONDS)
+        self.deadline: Optional[float] = None
         self.matcher = None
+
+    def _remaining(self) -> float:
+        return max(0.0, (self.deadline or time.monotonic() + self.budget) - time.monotonic())
+
+    async def _ai(self, coro):
+        """One AI call inside the run's time budget."""
+        remaining = self._remaining()
+        if remaining < 5:
+            coro.close()
+            raise agents.AgentError(f"the AI ran out of its {self.budget}s time budget", "TIMEOUT")
+        try:
+            return await asyncio.wait_for(coro, timeout=remaining)
+        except asyncio.TimeoutError:
+            raise agents.AgentError(f"the AI took longer than its {self.budget}s time budget", "TIMEOUT")
 
     async def log(self, stage: str, status: str, message: str, threat: Optional[str] = None,
                   data: Optional[Dict[str, Any]] = None) -> None:
@@ -83,40 +111,69 @@ class Builder:
                        {"attempt": attempt, "mode": state["mode"], "surface": surface,
                         "instruction": (state.get("instruction") or "")[:300] or None,
                         "has_feedback": bool(previous), "threat_name": threat.get("name")})
+        use_template = state["mode"] == "build" and not state.get("template_tried") and (
+            self.runtime is None or (self.template_first and attempt == 1))
+        if use_template:
+            out = template.build(threat, surface, state["patterns"])
+            if out is not None:
+                meta = {k: out.get(k) for k in ("name", "description", "rate_per_second", "summary")}
+                await self.log("EMULATE", "done", f"Template built from {out['summary'].split(' from ')[-1].split(';')[0]}",
+                               threat["key"], {"attempt": attempt, "mode": state["mode"], "surface": surface,
+                                               "author": template.AUTHOR, "lines": len(out["code"].splitlines()),
+                                               "code_preview": _preview(out["code"]), "summary": meta["summary"]})
+                return {"attempt": attempt, "code": out["code"], "meta": meta, "author": template.AUTHOR,
+                        "report": None, "template_tried": True}
+            state = {**state, "template_tried": True}
+            if self.runtime is None:
+                exc = agents.AgentError("no AI model is available and no learned detection could be turned into a "
+                                        "template probe", "OFFLINE")
+                return await self._author_failed(state, attempt, exc)
         try:
             if state["mode"] == "verify" and attempt == 1:
                 out = {"code": state["base_code"], "name": "", "description": "", "summary": "Edited by an administrator",
                        "rate_per_second": state.get("meta", {}).get("rate_per_second", 4.0)}
                 author = state.get("author") or "user"
             elif self.runtime is None:
-                out = agents.offline_emulation(threat, surface, state["patterns"])
-                if out is None:
-                    raise agents.AgentError("no AI model is available and the threat has no concrete indicators "
-                                            "to build a template from", "OFFLINE")
-                author = "offline-template"
+                raise agents.AgentError("AI rewrite needs an active AI model (Settings > AI Models)", "OFFLINE")
             elif state["mode"] == "rewrite":
-                out = await agents.rewrite_emulation(self.runtime, threat, surface, state["patterns"], state["base_code"],
-                                                     state["instruction"] or "", state.get("last_report"),
-                                                     feedback=previous[1] if previous else None)
+                out = await self._ai(agents.rewrite_emulation(
+                    self.runtime, threat, surface, state["patterns"], state["base_code"], state["instruction"] or "",
+                    state.get("last_report"), feedback=previous[1] if previous else None))
                 author = f"rewrite:{agents.agent_label(self.runtime)}"
             else:
-                out = await agents.write_emulation(self.runtime, threat, surface, state["patterns"], state.get("example"),
-                                                   previous=previous)
+                out = await self._ai(agents.write_emulation(self.runtime, threat, surface, state["patterns"],
+                                                            state.get("example"), previous=previous))
                 author = f"emulation-engineer:{agents.agent_label(self.runtime)}"
         except agents.AgentError as exc:
-            history = state.get("history", []) + [{"attempt": attempt, "author": "agent", "passed": False,
-                                                   "failure": "agent", "detail": str(exc)}]
-            await self.log("EMULATE", "failed", f"Attempt {attempt}: {exc}", threat["key"],
-                           {"attempt": attempt, "mode": state["mode"], "surface": surface})
-            return {"attempt": attempt, "history": history, "done": True,
-                    "report": {"passed": False, "failure": "agent", "feedback": str(exc), "checks": [
-                        {"name": "author", "status": "fail", "detail": str(exc)}]}}
+            if state["mode"] == "build" and not state.get("template_tried") and state.get("best") is None:
+                # the AI failed or ran out of time: fall back to the template instead of giving up
+                out = template.build(threat, surface, state["patterns"])
+                if out is not None:
+                    meta = {k: out.get(k) for k in ("name", "description", "rate_per_second", "summary")}
+                    await self.log("EMULATE", "done", f"AI could not write it ({exc}); used the template instead",
+                                   threat["key"], {"attempt": attempt, "mode": state["mode"], "surface": surface,
+                                                   "author": template.AUTHOR, "lines": len(out["code"].splitlines()),
+                                                   "code_preview": _preview(out["code"]), "summary": meta["summary"]})
+                    return {"attempt": attempt, "code": out["code"], "meta": meta, "author": template.AUTHOR,
+                            "report": None, "template_tried": True}
+            return await self._author_failed(state, attempt, exc)
         meta = {k: out.get(k) for k in ("name", "description", "rate_per_second", "summary")}
         await self.log("EMULATE", "done", f"Attempt {attempt}: code written ({len(out['code'].splitlines())} lines)",
                        threat["key"], {"attempt": attempt, "mode": state["mode"], "surface": surface, "author": author,
                                        "lines": len(out["code"].splitlines()), "code_preview": _preview(out["code"]),
                                        "summary": (meta.get("summary") or "")[:300]})
-        return {"attempt": attempt, "code": out["code"], "meta": meta, "author": author, "report": None}
+        return {"attempt": attempt, "code": out["code"], "meta": meta, "author": author, "report": None,
+                "template_tried": bool(state.get("template_tried"))}
+
+    async def _author_failed(self, state: BuildState, attempt: int, exc: Exception) -> BuildState:
+        threat, surface = state["threat"], state["surface"]
+        history = state.get("history", []) + [{"attempt": attempt, "author": "agent", "passed": False,
+                                               "failure": "agent", "detail": str(exc)}]
+        await self.log("EMULATE", "failed", f"Attempt {attempt}: {exc}", threat["key"],
+                       {"attempt": attempt, "mode": state["mode"], "surface": surface})
+        return {"attempt": attempt, "history": history, "done": True, "template_tried": True,
+                "report": {"passed": False, "failure": "agent", "feedback": str(exc), "checks": [
+                    {"name": "author", "status": "fail", "detail": str(exc)}]}}
 
     async def verify_node(self, state: BuildState) -> BuildState:
         threat, surface = state["threat"], state["surface"]
@@ -125,10 +182,13 @@ class Builder:
         if self.matcher is None:
             self.matcher = await private_matcher(self.factory)
         judge = None
-        if self.runtime is not None:
+        skip = "no AI model available to judge"
+        if state.get("author") == template.AUTHOR:
+            skip = "template replays the learned indicators verbatim (no AI judge needed)"
+        elif self.runtime is not None and self._remaining() > 5:
             async def judge(t, s, sample):  # noqa: E306
-                return await agents.judge(self.runtime, t, s, sample)
-        v = await verify(state["code"], surface, threat, self.matcher, judge=judge)
+                return await self._ai(agents.judge(self.runtime, t, s, sample))
+        v = await verify(state["code"], surface, threat, self.matcher, judge=judge, judge_skip=skip)
         report = v.to_dict()
         history = state.get("history", []) + [{
             "attempt": state["attempt"], "author": state.get("author"), "summary": (state.get("meta") or {}).get("summary"),
@@ -163,7 +223,7 @@ class Builder:
         added = 0
         patterns = state["patterns"]
         try:
-            drafts = await agents.refine_detections(self.runtime, threat, missed)
+            drafts = await self._ai(agents.refine_detections(self.runtime, threat, missed))
             accepted, rejected = validate_all(drafts)
             if accepted:
                 from app.models.threat_pattern import ThreatPattern
@@ -203,9 +263,11 @@ class Builder:
         report = state.get("report") or {}
         if report.get("failure") == "agent":
             return "finish"
+        if self.runtime is not None and self._remaining() < 5:
+            return "finish"  # out of time: keep the best attempt for review
         faithful = (report.get("faithfulness") or {}).get("score", 1.0) >= 0.6
         if report.get("failure") == "detection" and self.runtime is not None and not state.get("refined") \
-                and faithful and state["threat"].get("kind") == "ATTACK":
+                and faithful and state["threat"].get("kind") == "ATTACK" and state.get("author") != template.AUTHOR:
             return "refine"
         if state["mode"] == "verify" or self.runtime is None:
             return "finish"
@@ -245,6 +307,7 @@ class Builder:
             "attempt": 0, "refined": False, "history": [], "author": f"user:{user}" if user else "user",
             "meta": {"rate_per_second": rate or (base.rate_per_second if base else 4.0)},
         }
+        self.deadline = time.monotonic() + self.budget
         final: BuildState = await self.graph().ainvoke(state, {"recursion_limit": 40})
         return await self._persist(threat_id, surface, final, base, change_note or instruction or "")
 
@@ -404,18 +467,26 @@ async def build_for_run(factory, run_id: str) -> Dict[str, Any]:
         if run.document_id:
             threat_ids |= {tid for (tid,) in (await session.execute(select(ThreatPattern.threat_id).where(
                 ThreatPattern.document_id == run.document_id, ThreatPattern.threat_id.is_not(None)).distinct())).all()}
-        targets = []
+        targets, skipped = [], []
         for tid in threat_ids:
             t = await session.get(Threat, tid)
             if t is None or t.kind != "ATTACK":
                 continue
-            for surface in svc.surfaces_of(t):
-                if not await svc.has_live_or_pending(session, tid, surface):
-                    targets.append((tid, surface, t.key))
+            # one emulation per threat: skip threats that already have one on any surface
+            surfaces = svc.surfaces_of(t)
+            if any([await svc.has_live_or_pending(session, tid, s) for s in surfaces]):
+                continue
+            if not any(p["kind"] != "WATCH" for p in await svc.patterns_for(session, tid)):
+                skipped.append(t.key)  # no log detection learned: nothing would catch a simulation
+                continue
+            targets.append((tid, surfaces[0], t.key))
+        if skipped:
+            svc.log_step(run, "EMULATE", "done", f"No simulation for {', '.join(skipped)}: no log detection was learned "
+                                                 "for it yet, so nothing could catch it")
         svc.log_step(run, "EMULATE", "running" if targets else "done",
-                     f"{len(targets)} emulation(s) to build" + ("" if runtime else " (no AI model: offline templates only)"))
+                     f"{len(targets)} emulation(s) to build from the learned detections (templates, no AI code)")
         await session.commit()
-    builder = Builder(factory, runtime, run_id)
+    builder = Builder(factory, runtime, run_id, template_first=True)
     built = []
     for tid, surface, key in targets:
         try:
@@ -495,7 +566,8 @@ async def rebuild_for_run(factory, run_id: str, threat_id: str) -> Dict[str, Any
         threat = await session.get(Threat, threat_id)
         if threat is None:
             return {"error": "threat not found"}
-        surfaces, key = svc.surfaces_of(threat), threat.key
+        surfaces, key = svc.surfaces_of(threat)[:1], threat.key  # one emulation per threat
+    # Rebuild with AI: AI-written code within the time budget, the template if the AI fails
     builder = Builder(factory, runtime, run_id)
     built = []
     for surface in surfaces:

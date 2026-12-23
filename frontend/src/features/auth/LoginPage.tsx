@@ -58,7 +58,7 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="bg-[#12151E] border border-white/[0.08] rounded-2xl p-7 shadow-2xl backdrop-blur-xl">
+    <div className="bg-panel border border-white/[0.08] rounded-2xl p-7 shadow-2xl backdrop-blur-xl">
       <div className="mb-6">
         <h2 className="text-lg font-semibold text-white">SOC Analyst Sign In</h2>
         <p className="text-xs text-neutral-400 mt-1">
@@ -84,7 +84,7 @@ export const LoginPage: React.FC = () => {
               type="text"
               {...register('username_or_email')}
               placeholder="e.g. admin or analyst@sentrix.local"
-              className="w-full bg-[#181D29] border border-white/[0.08] rounded-lg pl-9 pr-3 py-2 text-sm text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/40 transition-colors"
+              className="w-full bg-raised border border-white/[0.08] rounded-lg pl-9 pr-3 py-2 text-sm text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/40 transition-colors"
             />
           </div>
           {errors.username_or_email && (
@@ -109,7 +109,7 @@ export const LoginPage: React.FC = () => {
               type="password"
               {...register('password')}
               placeholder="••••••••••••"
-              className="w-full bg-[#181D29] border border-white/[0.08] rounded-lg pl-9 pr-3 py-2 text-sm text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/40 transition-colors"
+              className="w-full bg-raised border border-white/[0.08] rounded-lg pl-9 pr-3 py-2 text-sm text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/40 transition-colors"
             />
           </div>
           {errors.password && (
@@ -123,7 +123,7 @@ export const LoginPage: React.FC = () => {
             type="checkbox"
             id="remember_me"
             {...register('remember_me')}
-            className="w-4 h-4 rounded bg-[#181D29] border border-white/[0.15] text-indigo-600 focus:ring-indigo-500/40"
+            className="w-4 h-4 rounded bg-raised border border-white/[0.15] text-indigo-600 focus:ring-indigo-500/40"
           />
           <label htmlFor="remember_me" className="text-xs text-neutral-300 select-none cursor-pointer">
             Keep me logged in on this browser (Persistent Session)

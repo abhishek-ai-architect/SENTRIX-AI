@@ -1,3 +1,4 @@
+import { svgTooltipStyle } from '@/lib/chartTheme';
 import React, { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { clsx } from 'clsx';
@@ -79,7 +80,7 @@ const cell = (v: unknown) => {
 };
 
 const Section: React.FC<{ title?: string; icon?: React.ReactNode; children: React.ReactNode; right?: React.ReactNode }> = ({ title, icon, children, right }) => (
-  <section className="rounded-xl border border-white/[0.07] bg-[#141823] p-3">
+  <section className="rounded-xl border border-white/[0.07] bg-panel p-3">
     {(title || right) && (
       <div className="flex items-center gap-2 mb-2">
         {icon}
@@ -92,8 +93,8 @@ const Section: React.FC<{ title?: string; icon?: React.ReactNode; children: Reac
 );
 
 // ------------------------------------------------------------------------------ charts
-const tickStyle = { fill: '#8b8d98', fontSize: 10 };
-const tooltipStyle = { background: '#161A24', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, fontSize: 11, color: '#e5e7eb' };
+const tickStyle = { fill: 'var(--sx-axis)', fontSize: 10 };
+const tooltipStyle = svgTooltipStyle;
 
 const ChartBlock: React.FC<{ b: Extract<AssistantBlock, { type: 'chart' }> }> = ({ b }) => {
   const data = b.data ?? [];
@@ -114,11 +115,11 @@ const ChartBlock: React.FC<{ b: Extract<AssistantBlock, { type: 'chart' }> }> = 
     body = (
       <ResponsiveContainer width="100%" height={190}>
         <Chart data={data} margin={{ top: 6, right: 8, bottom: 0, left: -18 }}>
-          <CartesianGrid stroke="rgba(255,255,255,0.05)" vertical={false} />
+          <CartesianGrid stroke="var(--sx-grid)" vertical={false} />
           <XAxis dataKey="t" tickFormatter={fmtT} tick={tickStyle} axisLine={false} tickLine={false} minTickGap={24} />
           <YAxis allowDecimals={false} tick={tickStyle} axisLine={false} tickLine={false} />
           <Tooltip contentStyle={tooltipStyle} labelFormatter={(t) => utc(String(t))} />
-          {series.length > 1 && <Legend iconType="circle" iconSize={7} wrapperStyle={{ fontSize: 10.5, color: '#a1a1aa' }} />}
+          {series.length > 1 && <Legend iconType="circle" iconSize={7} wrapperStyle={{ fontSize: 10.5, color: 'var(--sx-axis)' }} />}
           {series.map((s) =>
             b.chart === 'line' ? <Line key={s} type="monotone" dataKey={s} stroke={SEV_COLOR[s]} strokeWidth={2} dot={false} />
               : b.chart === 'bar' ? <Bar key={s} dataKey={s} stackId="a" fill={SEV_COLOR[s]} radius={[3, 3, 0, 0]} />
@@ -132,7 +133,7 @@ const ChartBlock: React.FC<{ b: Extract<AssistantBlock, { type: 'chart' }> }> = 
       <div className="flex items-center gap-3">
         <ResponsiveContainer width="55%" height={170}>
           <PieChart>
-            <Pie data={data} dataKey="value" nameKey="label" innerRadius={42} outerRadius={70} stroke="#141823" strokeWidth={2}>
+            <Pie data={data} dataKey="value" nameKey="label" innerRadius={42} outerRadius={70} stroke="var(--sx-panel)" strokeWidth={2}>
               {data.map((d, n) => <Cell key={n} fill={SEV_COLOR[String(d.label)] ?? ['#6e8ff5', '#4cc38a', '#ffc53d', '#e5484d', '#a78bfa'][n % 5]} />)}
             </Pie>
             <Tooltip contentStyle={tooltipStyle} />
@@ -154,11 +155,11 @@ const ChartBlock: React.FC<{ b: Extract<AssistantBlock, { type: 'chart' }> }> = 
       <ResponsiveContainer width="100%" height={Math.max(120, data.length * 30 + 20)}>
         <BarChart data={data} layout="vertical" margin={{ top: 0, right: 28, bottom: 0, left: 0 }}>
           <XAxis type="number" hide allowDecimals={false} />
-          <YAxis type="category" dataKey="label" width={170} tick={{ ...tickStyle, fill: '#c4c4cc' }} axisLine={false} tickLine={false}
+          <YAxis type="category" dataKey="label" width={170} tick={{ ...tickStyle, fill: 'var(--sx-ink)' }} axisLine={false} tickLine={false}
             tickFormatter={(v: string) => (v.length > 26 ? `${v.slice(0, 25)}…` : v)} />
-          <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'rgba(255,255,255,0.04)' }} />
+          <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'var(--sx-grid)' }} />
           <Bar dataKey="value" name={b.metric === 'top_sources' ? 'Events' : 'Incidents'} fill="#6e8ff5" radius={[0, 4, 4, 0]} barSize={14}
-            label={{ position: 'right', fill: '#c4c4cc', fontSize: 10.5 }} />
+            label={{ position: 'right', fill: 'var(--sx-ink)', fontSize: 10.5 }} />
         </BarChart>
       </ResponsiveContainer>
     );
@@ -315,7 +316,7 @@ const QuestionBlock: React.FC<{
     (b.kind === 'datetime' && date) || (b.kind === 'text' && text.trim());
 
   return (
-    <section className={clsx('rounded-xl border p-3', answered ? 'border-white/[0.07] bg-[#141823]' : 'border-indigo-500/40 bg-indigo-500/[0.06]')} aria-label={b.prompt}>
+    <section className={clsx('rounded-xl border p-3', answered ? 'border-white/[0.07] bg-panel' : 'border-indigo-500/40 bg-indigo-500/[0.06]')} aria-label={b.prompt}>
       <div className="flex items-start gap-2">
         <MessageCircleQuestion className="w-4 h-4 text-indigo-300 mt-0.5 shrink-0" aria-hidden />
         <p className="text-[12.5px] font-medium text-white">{b.prompt}</p>
@@ -342,7 +343,7 @@ const QuestionBlock: React.FC<{
                   >
                     <div className="flex items-center gap-2">
                       <span className={clsx('w-3.5 h-3.5 shrink-0 border flex items-center justify-center', b.kind === 'single' ? 'rounded-full' : 'rounded', on ? 'border-indigo-300 bg-indigo-500' : 'border-neutral-500')}>
-                        {on && <span className={clsx('bg-white', b.kind === 'single' ? 'w-1.5 h-1.5 rounded-full' : 'w-2 h-2 rounded-sm')} />}
+                        {on && <span className={clsx('bg-on-accent', b.kind === 'single' ? 'w-1.5 h-1.5 rounded-full' : 'w-2 h-2 rounded-sm')} />}
                       </span>
                       <span className="text-[12px] text-neutral-100 font-medium">{o.label}</span>
                     </div>
@@ -364,7 +365,7 @@ const QuestionBlock: React.FC<{
               onKeyDown={(e) => e.key === 'Enter' && submit()}
               className="w-full bg-black/20 border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-[12px] text-neutral-200 placeholder-neutral-500 focus:outline-none focus:border-indigo-500/50" />
           )}
-          <button type="button" onClick={submit} disabled={disabled || !ready} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-[11.5px] font-semibold text-white hover:bg-indigo-500 disabled:opacity-40">
+          <button type="button" onClick={submit} disabled={disabled || !ready} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-[11.5px] font-semibold text-on-accent hover:bg-indigo-500 disabled:opacity-40">
             Continue <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -393,7 +394,7 @@ const EvidenceBlock: React.FC<{ b: Extract<AssistantBlock, { type: 'evidence' }>
   const lines = b.lines ?? [];
   const more = Math.max(0, (b.total ?? lines.length) - lines.length);
   return (
-    <section className="rounded-xl border border-white/[0.07] bg-[#0B0E15] overflow-hidden" aria-label={`Evidence for ${b.incident}`}>
+    <section className="rounded-xl border border-white/[0.07] bg-sunken overflow-hidden" aria-label={`Evidence for ${b.incident}`}>
       <div className="flex items-center gap-2 px-3 py-1.5 border-b border-white/[0.06] text-[11px]">
         <FileText className="w-3.5 h-3.5 text-amber-300" />
         <span className="font-semibold text-neutral-200">Key evidence</span>
@@ -450,7 +451,7 @@ export const AssistantBlocks: React.FC<{
             return (
               <div key={key} className={clsx('grid gap-2', b.items.length >= 4 ? 'grid-cols-2 sm:grid-cols-4' : b.items.length === 3 ? 'grid-cols-3' : 'grid-cols-2')}>
                 {b.items.map((s, i) => (
-                  <div key={i} className="rounded-xl border border-white/[0.07] bg-[#141823] px-3 py-2">
+                  <div key={i} className="rounded-xl border border-white/[0.07] bg-panel px-3 py-2">
                     <div className="text-[10px] uppercase tracking-wide text-neutral-500">{s.label}</div>
                     <div className={clsx('text-[18px] font-semibold leading-tight mt-0.5', s.tone ? toneText[s.tone] : 'text-white')}>{s.value}</div>
                     {s.hint && <div className="text-[10px] text-neutral-500 mt-0.5 truncate">{s.hint}</div>}

@@ -28,6 +28,24 @@ class WebLogBurst(BaseModel):
     count: int = Field(20, ge=1, le=200)
 
 
+class WebLogCampaign(BaseModel):
+    running: bool
+    min_gap_seconds: Optional[float] = Field(None, ge=3, le=600)
+    max_gap_seconds: Optional[float] = Field(None, ge=3, le=600)
+
+
+@router.post("/campaign")
+async def campaign(body: WebLogCampaign, current_user: User = Depends(get_current_user)):
+    """Live attack mode: background traffic plus a random learned attack every few seconds (approved,
+    sandboxed emulations: synthetic lab telemetry only). Stopping it also stops the traffic it started."""
+    if not body.running:
+        return await hub.stop_campaign()
+    try:
+        return await hub.start_campaign(body.min_gap_seconds, body.max_gap_seconds)
+    except ValueError as exc:
+        raise ValidationException(str(exc))
+
+
 @router.get("/scenarios")
 async def list_scenarios(current_user: User = Depends(get_current_user)):
     """Traffic patterns: one per learned threat with an approved WEB emulation. Attacks run only
@@ -51,6 +69,7 @@ async def list_scenarios(current_user: User = Depends(get_current_user)):
 
 @router.get("/status")
 async def get_status(current_user: User = Depends(get_current_user)):
+    await hub.refresh()
     return hub.status()
 
 
