@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { recentIncidents, recentlyLearned } from './standupFacts';
 import { useSearchParams } from 'react-router-dom';
 import { clsx } from 'clsx';
 import { Building2, ChevronRight, Hand, HelpCircle, Maximize2, Minimize2, Pause, Play, Radio, RotateCcw, SkipForward, Video, VideoOff } from 'lucide-react';
@@ -81,6 +82,18 @@ export const AgentFloorPage: React.FC = () => {
     queryFn: () => api.getKnowledgeDocs(),
     refetchInterval: run?.status === 'RUNNING' ? 3000 : 15000,
   });
+  // the stand-up recaps the latest incidents and what was learned (same queries as the Detected panel)
+  const { data: incidentPage } = useQuery({
+    queryKey: ['incidents', { floor: true }],
+    queryFn: () => api.getIncidents({ page: 1, page_size: 8 }),
+    refetchInterval: 5000,
+  });
+  const { data: activity } = useQuery({
+    queryKey: ['notificationActivity', { minutes: 60 }],
+    queryFn: () => api.getNotificationActivity(60),
+    refetchInterval: 6000,
+    retry: false,
+  });
   const role = useAuthStore((s) => s.user?.role);
   const catalogRef = useRef(catalog);
   catalogRef.current = catalog;
@@ -132,8 +145,10 @@ export const AgentFloorPage: React.FC = () => {
       learning: catalog.filter((t) => t.status === 'learning').length,
       detections: (threats ?? []).reduce((n, t) => n + (t.detectable_patterns || 0), 0),
       documents: (docs ?? []).filter((d) => d.status === 'INDEXED').length,
+      incidents: recentIncidents(incidentPage?.items, activity),
+      learned: recentlyLearned(threats, Object.fromEntries((docs ?? []).map((d) => [d.id, d.title]))),
     }),
-    [catalog, threats, docs],
+    [catalog, threats, docs, incidentPage, activity],
   );
   const threatNames = useMemo(() => Object.fromEntries((threats ?? []).map((t) => [t.key, t.name])), [threats]);
   const extrasRef = useRef({ library, facts });
@@ -278,7 +293,7 @@ export const AgentFloorPage: React.FC = () => {
               type="button"
               onClick={toggleFollow}
               aria-pressed={follow}
-              title={follow ? 'The camera follows each simulated attack, from the hacker to the alert email. Click to stop.' : 'Click to let the camera follow each simulated attack'}
+              title={follow ? 'The camera follows every attack (from the hacker to the alert email) and every training run, step by step. Click to stop.' : 'Click to let the camera follow attacks and training runs'}
               className={clsx('inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px]', follow ? 'bg-red-500/80 text-on-accent' : 'text-on-accent/70 hover:text-on-accent')}
             >
               {follow ? <Video className="w-3.5 h-3.5" aria-hidden /> : <VideoOff className="w-3.5 h-3.5" aria-hidden />}
@@ -287,23 +302,53 @@ export const AgentFloorPage: React.FC = () => {
           </div>
           {snap?.cinema && (
             <div className="absolute inset-x-0 bottom-14 z-30 flex justify-center px-4 pointer-events-none">
-              <div role="status" aria-label="Attack walkthrough" className="pointer-events-auto flex items-center gap-3 max-w-[92%] rounded-2xl bg-black/65 backdrop-blur px-4 py-2.5 shadow-2xl">
-                <span className="relative flex w-2.5 h-2.5 shrink-0" aria-hidden>
-                  <span className="absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-60 animate-ping" />
-                  <span className="relative inline-flex w-2.5 h-2.5 rounded-full bg-red-500" />
-                </span>
-                <span className="text-[11px] font-semibold tabular-nums text-on-accent/60 shrink-0">
-                  {snap.cinema.index} / {snap.cinema.total}
-                </span>
-                <span className="text-[13px] font-medium text-on-accent">{snap.cinema.caption}</span>
-                <button
-                  type="button"
-                  onClick={() => world.current?.stopCinema()}
-                  className="ml-1 inline-flex items-center gap-1 rounded-lg border border-on-accent/25 px-2 py-1 text-[11.5px] text-on-accent/90 hover:bg-on-accent/10 shrink-0"
-                  title="Stop following this attack and move the camera yourself"
-                >
-                  <Hand className="w-3.5 h-3.5" aria-hidden /> Take control
-                </button>
+              <div
+                role="status"
+                aria-label={snap.cinema.kind === 'attack' ? 'Attack walkthrough' : 'Training walkthrough'}
+                className="pointer-events-auto max-w-[min(92%,760px)] rounded-2xl bg-black/70 backdrop-blur px-4 py-2.5 shadow-2xl"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="relative flex w-2.5 h-2.5 shrink-0" aria-hidden>
+                    <span className={clsx('absolute inline-flex h-full w-full rounded-full opacity-60 animate-ping', snap.cinema.kind === 'attack' ? 'bg-red-500' : 'bg-sky-400')} />
+                    <span className={clsx('relative inline-flex w-2.5 h-2.5 rounded-full', snap.cinema.kind === 'attack' ? 'bg-red-500' : 'bg-sky-400')} />
+                  </span>
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-on-accent/60 shrink-0">
+                    {snap.cinema.kind === 'attack' ? 'Live' : 'Training'} · {snap.cinema.index} / {snap.cinema.total}
+                  </span>
+                  <span className="text-[13px] font-semibold text-on-accent line-clamp-2" data-testid="cinema-caption">{snap.cinema.caption}</span>
+                  <button
+                    type="button"
+                    onClick={() => world.current?.stopCinema()}
+                    className="ml-auto inline-flex items-center gap-1 rounded-lg border border-on-accent/25 px-2 py-1 text-[11.5px] text-on-accent/90 hover:bg-on-accent/10 shrink-0"
+                    title="Stop following and move the camera yourself"
+                  >
+                    <Hand className="w-3.5 h-3.5" aria-hidden /> Take control
+                  </button>
+                </div>
+                {snap.cinema.detail && (
+                  <p className="mt-1 pl-[22px] text-[12px] leading-snug text-on-accent/80 line-clamp-3" data-testid="cinema-detail">
+                    <span className="text-on-accent/50">On screen: </span>
+                    {snap.cinema.detail}
+                  </p>
+                )}
+                <ol className="mt-2 pl-[22px] flex flex-wrap items-center gap-x-1 gap-y-1" aria-label="Steps">
+                  {snap.cinema.steps.map((st, n) => (
+                    <li key={st.key} className="flex items-center gap-1" aria-current={st.state === 'current' ? 'step' : undefined}>
+                      {n > 0 && <span className={clsx('w-2.5 h-px', st.state === 'todo' ? 'bg-on-accent/20' : 'bg-on-accent/50')} aria-hidden />}
+                      <span
+                        className={clsx(
+                          'rounded-full px-1.5 py-px text-[10.5px] whitespace-nowrap',
+                          st.state === 'current' && (snap.cinema!.kind === 'attack' ? 'bg-red-500/85 text-on-accent font-semibold' : 'bg-sky-500/85 text-on-accent font-semibold'),
+                          st.state === 'done' && 'text-on-accent/70',
+                          st.state === 'todo' && 'text-on-accent/35',
+                        )}
+                      >
+                        {st.state === 'done' ? '✓ ' : ''}
+                        {st.label}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
               </div>
             </div>
           )}

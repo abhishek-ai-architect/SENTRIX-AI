@@ -103,16 +103,34 @@ const Section: React.FC<{ icon: React.ReactNode; title: string; children: React.
   </section>
 );
 
+/** An action identifier (BLOCK_SOURCE_IP_AT_EDGE) that may wrap after each underscore instead of overflowing. */
+export const ActionName: React.FC<{ name: string }> = ({ name }) => (
+  <>
+    {name.split('_').map((part, i, all) => (
+      <React.Fragment key={i}>
+        {part}
+        {i < all.length - 1 && (
+          <>
+            _<wbr />
+          </>
+        )}
+      </React.Fragment>
+    ))}
+  </>
+);
+
 const StepList: React.FC<{ title: string; steps: ReportResponseStep[]; tone: string }> = ({ title, steps, tone }) =>
   steps.length ? (
-    <div className="rounded-xl border border-white/[0.07] bg-sunken/60 p-3">
+    <div className="min-w-0 rounded-xl border border-white/[0.07] bg-sunken/60 p-3">
       <div className={`text-xs font-semibold mb-2 ${tone}`}>{title}</div>
       <ol className="space-y-2">
         {steps.map((s, i) => (
-          <li key={i} className="text-xs text-neutral-300 leading-relaxed">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] text-neutral-200">{s.action ?? 'STEP'}</span>
-              {s.target && <span className="font-mono text-[11px] text-neutral-400 break-all">{s.target}</span>}
+          <li key={i} className="min-w-0 text-xs text-neutral-300 leading-relaxed [overflow-wrap:anywhere]">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <span className="max-w-full font-mono text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] text-neutral-200 break-words">
+                <ActionName name={s.action ?? 'STEP'} />
+              </span>
+              {s.target && <span className="max-w-full font-mono text-[11px] text-neutral-400 break-words">{s.target}</span>}
               {s.risk_level && <span className="text-[10px] text-neutral-500">risk {s.risk_level.toLowerCase()}</span>}
             </div>
             {s.description && <p className="mt-0.5">{s.description}</p>}
@@ -248,7 +266,7 @@ export const InvestigationReportView: React.FC<{ report: InvestigationReport; du
       )}
 
       <Section icon={<ShieldCheck className="w-3.5 h-3.5" />} title="Response plan (simulated, needs your approval)">
-        <div className="grid md:grid-cols-3 gap-3">
+        <div className="grid lg:grid-cols-3 gap-3">
           <StepList title="Contain" steps={report.response.containment_steps} tone="text-red-400" />
           <StepList title="Eradicate" steps={report.response.eradication_steps} tone="text-amber-400" />
           <StepList title="Recover" steps={report.response.recovery_steps} tone="text-emerald-400" />

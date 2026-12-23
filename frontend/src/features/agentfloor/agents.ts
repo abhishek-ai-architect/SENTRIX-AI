@@ -7,6 +7,8 @@ export interface AgentProfile {
   role: string;
   /** What the agent does, in one plain sentence. */
   blurb: string;
+  /** Its two jobs in a few words, for the name tag on the floor (training · SOC). */
+  duty: string;
   /** Body colour (vinyl), accent and a CSS colour for the 2D UI. */
   color: string;
   accent: string;
@@ -24,6 +26,7 @@ export const AGENTS: Record<AgentId, AgentProfile> = {
     color: '#e5484d',
     accent: '#ffd1d1',
     css: '#ff6b6e',
+    duty: 'what the attack is · triage + reports',
     stages: ['DISCOVER'],
   },
   detection: {
@@ -34,6 +37,7 @@ export const AGENTS: Record<AgentId, AgentProfile> = {
     color: '#30a46c',
     accent: '#c9f2d9',
     css: '#4cc38a',
+    duty: 'how to spot it · raises alerts',
     stages: ['DETECT', 'REFINE'],
   },
   engineer: {
@@ -44,6 +48,7 @@ export const AGENTS: Record<AgentId, AgentProfile> = {
     color: '#3e63dd',
     accent: '#d3defd',
     css: '#6e8ff5',
+    duty: 'safe attack replays',
     stages: ['EMULATE'],
   },
   judge: {
@@ -54,6 +59,7 @@ export const AGENTS: Record<AgentId, AgentProfile> = {
     color: '#f5b417',
     accent: '#fff1c2',
     css: '#ffc53d',
+    duty: 'verifies · approves reports',
     stages: ['VERIFY', 'AWAITING_APPROVAL'],
   },
 };

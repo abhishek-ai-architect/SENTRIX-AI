@@ -8,7 +8,7 @@ import { useAuthStore } from '../src/stores/authStore';
 import type { PipelineStep, ThreatPipelineRun, ThreatSummary } from '../src/types';
 import { boardThreats, buildStoryboard, deriveBoard } from '../src/features/agentfloor/storyboard';
 import { planBeat, planAgents, type Task } from '../src/features/agentfloor/planner';
-import { alertPlan, logLine, socRoutine, standupTurn, toSocLog } from '../src/features/agentfloor/soc';
+import { alertPlan, dispatchPlan, logLine, paced, socRoutine, standupAgenda, standupTurn, toSocLog } from '../src/features/agentfloor/soc';
 import { whatsNext } from '../src/features/agentfloor/handover';
 import { NavGrid } from '../src/features/agentfloor/engine/nav';
 import { OBSTACLES, SPOTS } from '../src/features/agentfloor/layout';
@@ -232,13 +232,44 @@ describe('SOC mode', () => {
     expect(socRoutine('judge', 'waiting').tasks[0]).toMatchObject({ kind: 'goto', spot: 'tray' });
   });
 
-  it('runs the stand-up as a round-robin at the meeting table', () => {
+  it('runs the stand-up at the meeting table, from the standing items when nothing is new', () => {
     const speakers = [0, 1, 2, 3, 4].map((i) => standupTurn(i, facts).speaker);
     expect(speakers).toEqual(['analyst', 'detection', 'engineer', 'judge', 'analyst']);
     const turn = standupTurn(2, facts);
     for (const a of AG) expect(String((turn.tasks[a][0] as { spot: string }).spot)).toMatch(/^meeting/);
     expect(turn.line).toContain('2 emulations ready');
     expect(standupTurn(3, facts).line).toContain('1 emulation wait');
+    // the standing items rotate from round to round, so the meeting does not repeat itself
+    expect(standupTurn(0, facts, 1).line).not.toBe(standupTurn(0, facts, 0).line);
+  });
+
+  it('talks about the latest incident, its email and newly learned attacks', () => {
+    const f = {
+      ...facts,
+      incidents: [
+        { id: 'INC-2026-0101', threat: 'SQL Injection', ip: '198.51.100.7', severity: 'HIGH', status: 'NEW', technique: 'T1190', events: 12, agoMin: 4, email: 'sent' as const },
+        { id: 'INC-2026-0100', threat: 'SSH Brute Force', ip: '203.0.113.9', severity: 'MEDIUM', status: 'CONTAINED', technique: 'T1110', events: 40, agoMin: 90, email: 'none' as const },
+      ],
+      learned: [{ name: 'Log4Shell', agoHours: 2, source: 'CISA advisory', detections: 3, simulatable: false, technique: 'T1190' }],
+    };
+    const agenda = standupAgenda(f);
+    const text = agenda.map((l) => `${l.speaker}: ${l.line}`).join('\n');
+    expect(agenda[0]).toMatchObject({ speaker: 'detection' });
+    expect(text).toContain('INC-2026-0101, SQL Injection from 198.51.100.7');
+    expect(text).toMatch(/analyst: I triaged it as HIGH, MITRE T1190/);
+    expect(text).toMatch(/judge: The HIGH alert email for it went out/);
+    expect(text).toMatch(/analyst: New 2 h ago: we learned Log4Shell from "CISA advisory"/);
+    expect(text).toMatch(/detection: Log4Shell has 3 detections live/);
+    expect(text).toMatch(/engineer: Its emulation is not approved yet/);
+    expect(agenda[agenda.length - 1]).toMatchObject({ speaker: 'judge', line: expect.stringContaining('wait for your approval') });
+    // the next round recaps the other incident
+    expect(standupAgenda(f, 1)[0].line).toContain('INC-2026-0100');
+    expect(standupAgenda(f, 1).map((l) => l.line).join(' ')).toContain('do not send MEDIUM alerts right away');
+    // the engineer sums up the day, grouping repeats
+    const same = { ...f, incidents: [f.incidents[0], { ...f.incidents[0], id: 'INC-2' }, { ...f.incidents[1], email: 'unknown' as const, status: 'NEW' }] };
+    expect(standupAgenda(same).map((l) => l.line).join(' ')).toContain('3 incidents in the last day: 2× SQL Injection, SSH Brute Force.');
+    // no email outcome to report: the Judge reminds that the response waits for a human
+    expect(standupAgenda(same, 2).find((l) => l.speaker === 'judge')?.line).toContain('until an analyst approves it');
   });
 
   it('reacts to a learned detection like a SOC team', () => {

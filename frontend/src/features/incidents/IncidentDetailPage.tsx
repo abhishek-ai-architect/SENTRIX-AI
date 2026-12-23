@@ -33,7 +33,7 @@ import { SkeletonLoader } from '@/components/ui/SkeletonLoader';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { api } from '@/services/api/apiClient';
 import { useNotificationStore } from '@/stores/notificationStore';
-import { AiInvestigationModal } from './AiInvestigationModal';
+import { ActionName, AiInvestigationModal } from './AiInvestigationModal';
 import type { LearnedDetection, VerdictResult } from '@/types';
 
 export const IncidentDetailPage: React.FC = () => {
@@ -309,15 +309,17 @@ export const IncidentDetailPage: React.FC = () => {
                       key={idx}
                       className="p-3 rounded-lg bg-black/30 border border-white/[0.06] flex items-start justify-between gap-3 text-xs"
                     >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono font-bold text-indigo-400">Step {step.step}:</span>
-                          <span className="font-semibold text-white">{step.action}</span>
-                          <span className="text-[10px] text-neutral-400 font-mono">[{step.target}]</span>
+                      <div className="space-y-1 min-w-0 [overflow-wrap:anywhere]">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                          <span className="font-mono font-bold text-indigo-400 shrink-0">Step {step.step}:</span>
+                          <span className="font-semibold text-white break-words">
+                            <ActionName name={String(step.action ?? '')} />
+                          </span>
+                          {step.target && <span className="text-[10px] text-neutral-400 font-mono break-words">[{step.target}]</span>}
                         </div>
                         <p className="text-neutral-400 text-xs">{step.description}</p>
                       </div>
-                      <span className="text-[10px] font-mono uppercase text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
+                      <span className="shrink-0 whitespace-nowrap text-[10px] font-mono uppercase text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
                         {step.risk_level} Risk
                       </span>
                     </div>

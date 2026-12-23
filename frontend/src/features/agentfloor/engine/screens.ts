@@ -278,7 +278,9 @@ export class Screen {
         ctx.font = `800 24px ${FONT}`;
         ctx.fillText(c.threat.slice(0, 30), w / 2, 112);
         ctx.fillStyle = '#ffb3b0';
-        ctx.font = `14px ${FONT}`;
+        ctx.font = `15px ${FONT}`;
+        // wrap() lays lines out from the left edge
+        ctx.textAlign = 'left';
         wrap(ctx, c.detail, 26, 156, w - 52, 20, 4);
         ctx.textAlign = 'center';
         ctx.fillStyle = '#ffd7d5';

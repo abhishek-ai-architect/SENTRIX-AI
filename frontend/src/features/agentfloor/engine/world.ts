@@ -11,14 +11,14 @@
  * run's end state with the agents going about their day.
  */
 import * as THREE from 'three';
-import { CINE_STEPS, IDLE, cineCaption, cineEvent, cineIndex, cineTick, ease, moveSeconds, shotFor, type CineEvent, type CineState, type CineStep } from '../cinema';
+import { CINE_STEPS, IDLE, TIMING, cineCaption, cineDetail, cineEvent, cineIndex, cineTick, cineTracker, ease, moveSeconds, shotFor, trainingShot, trainingStage, trainingTracker, type CineEvent, type CineLive, type CineState, type Shot, type TrackerStep } from '../cinema';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { AGENT_ORDER, AGENTS, type AgentId } from '../agents';
 import { makeRng } from '../ambient';
 import { HOME, RED_TEAM, ROOM, SPOTS } from '../layout';
-import { alertPlan, attackScript, dispatchPlan, logLine, socRoutine, standupTurn, type AlertInfo, type DispatchInfo, type SocContext, type SocFacts, type SocLog } from '../soc';
+import { alertPlan, attackScript, dispatchPlan, logLine, paced, socRoutine, standupTurn, type AlertInfo, type DispatchInfo, type SocContext, type SocFacts, type SocLog } from '../soc';
 import { planBeat, planAgents, type Activity, type LookTarget, type Mood, type Plan, type ScreenContent, type ScreenId, type WorldEffect } from '../planner';
 import { BOARD_TAG, deriveBoard, type Beat, type BeatKind, type BoardState, type BoardThreat } from '../storyboard';
 import { AgentActor, type ActorState, type Stage } from './actor';
@@ -64,9 +64,20 @@ export interface FloorSnapshot {
   effectiveSpeed: number;
   agents: Record<AgentId, AgentSnapshot>;
   board: BoardState;
-  /** Whether the camera follows simulated attacks, and the shot it is on. */
+  /** Whether the camera follows attacks and training runs, and the shot it is on. */
   followAttacks: boolean;
-  cinema: { step: CineStep; index: number; total: number; caption: string } | null;
+  cinema: CinemaSnapshot | null;
+}
+
+/** The "Follow" camera's live label: what is happening, what the shot shows, and every step. */
+export interface CinemaSnapshot {
+  kind: 'attack' | 'training';
+  step: string;
+  index: number;
+  total: number;
+  caption: string;
+  detail: string;
+  steps: TrackerStep[];
 }
 
 export interface Story {
@@ -206,7 +217,7 @@ export class OfficeWorld {
   private lastAlertAt: Record<string, number> = {};
   private lastAlertWall: { name: string; at: number } | null = null;
   private attack: { key: string; name: string; at: number; lastRecord: number } | null = null;
-  private standup = { turn: 0, speaker: null as AgentId | null, busyUntil: -1 };
+  private standup = { turn: 0, round: 0, speaker: null as AgentId | null, busyUntil: -1 };
   private channel: ChannelLine[] = [];
   private hacker: Character;
   private hackerLabel!: { bubble: HTMLDivElement; text: string; until: number };
@@ -227,6 +238,18 @@ export class OfficeWorld {
   private cineShotKey = '';
   private cineMove: { fromPos: THREE.Vector3; fromTarget: THREE.Vector3; ctrl: THREE.Vector3; ctrlTarget: THREE.Vector3; t: number; dur: number } | null = null;
   private cineHold = 0;
+  private cineArrived = false;
+  private cineDetailAt = 0;
+  /** This attack sequence's requests, for the label. */
+  private burst: CineLive = { requests: 0, flagged: 0 };
+  /** Reactions held back until the camera shows them (the director's cues), and which cues ran. */
+  private heldAlert: AlertInfo | null = null;
+  private cueDone = new Set<string>();
+  /** Training runs: the shot for the beat being acted out, and whether the user took the camera. */
+  private trainingShot: { shot: Shot; key: string } | null = null;
+  private trainingByUser = false;
+  /** Orbit limits are eased back after a cinematic shot ends outside them (no jump). */
+  private limits = { minAz: -0.32, maxAz: 1.78, maxPolar: 1.38 };
   private hovered: AgentId | null = null;
   private selected: AgentId | null = null;
   private snapAcc = 0;
@@ -474,6 +497,7 @@ export class OfficeWorld {
   private showEnd() {
     const n = this.story.beats.length;
     this.mode = 'rest';
+    this.trainingShot = null;
     this.resetWorld(n);
     this.cursor = n;
     this.plan = null;
@@ -482,6 +506,8 @@ export class OfficeWorld {
 
   private jumpTo(index: number, mode: FloorMode) {
     this.mode = mode;
+    this.trainingByUser = false;
+    this.trainingShot = null;
     this.resetWorld(index);
     this.cursor = index;
     this.plan = null;
@@ -597,8 +623,11 @@ export class OfficeWorld {
       }
     }
     this.refreshStatus();
-    if (this.follow === null && this.selected === null && beat.agent) {
-      // keep the action in view without taking control from the user
+    // the Follow camera frames whoever acts the beat out (unless the user took the camera this run)
+    if (this.followAttacks && !this.trainingByUser) {
+      this.trainingShot = { shot: trainingShot(beat), key: `beat:${i}` };
+      this.follow = null;
+      this.camGoal = null;
     }
     this.emit(true);
   }
@@ -619,6 +648,8 @@ export class OfficeWorld {
             if (this.restAt < 0) this.restAt = this.time + 2.5;
             if (this.time > this.restAt) {
               this.mode = 'rest';
+              this.trainingShot = null;
+              this.trainingByUser = false;
               this.cursor = beats.length;
               this.plan = null;
               this.board = deriveBoard(beats, beats.length);
@@ -660,8 +691,18 @@ export class OfficeWorld {
     const attackRec = [...logs].reverse().find((l) => l.attack);
     if (attackRec?.attack) {
       if (!this.attack || this.attack.key !== attackRec.attack.key) this.startAttack(attackRec.attack.key, attackRec.attack.name, false);
-      else if (this.time - this.attack.lastRecord > 5) this.cineFeed({ type: 'attack', threat: attackRec.attack.name }); // a new burst
+      else if (this.time - this.attack.lastRecord > 5) {
+        // a new burst
+        this.cineFeed({ type: 'attack', threat: attackRec.attack.name, key: attackRec.attack.key });
+      }
       if (this.attack) this.attack.lastRecord = this.time;
+    }
+    // what the attack label reports: this sequence's attack requests and how many were flagged
+    for (const l of logs) {
+      if (!l.attack) continue;
+      this.burst.requests += 1;
+      if (l.detected.length) this.burst.flagged += 1;
+      this.burst.last = `${l.method} ${l.path.length > 34 ? `${l.path.slice(0, 33)}…` : l.path} → ${l.status} from ${l.ip}`;
     }
     // learned detections that fired: one alert per threat and source, at most every 15 s
     const hits = new Map<string, { log: SocLog; count: number }>();
@@ -689,27 +730,46 @@ export class OfficeWorld {
   dispatch(d: DispatchInfo) {
     if (this.dispatchQueue.some((q) => q.id === d.id) || this.dispatching?.info.id === d.id) return;
     this.dispatchQueue = [...this.dispatchQueue, d].slice(-4);
+    // the camera learns about the report now; the office acts it out when the camera gets to it
+    this.cineFeed({ type: 'dispatch', outcome: d.outcome, severity: d.severity, incident: d.incident, recipients: d.recipients, errorKind: d.errorKind });
     this.emit(true);
+  }
+
+  /** While the camera follows an attack, the report waits until the camera is on the analyst's screen. */
+  private cinemaHoldsDispatch(): boolean {
+    const st = this.cine.step;
+    if (st === null) return false;
+    if (st === 'attack' || st === 'logs' || st === 'detect' || st === 'alert' || st === 'triage') return true;
+    return st === 'report' && !this.cueDone.has('report');
   }
 
   private runDispatch() {
     if (this.dispatching) {
+      const sig = this.dispatching.sig;
+      // the director's go: the Judge reviews, and posts the envelope, once the camera is there to film it
+      const unfilmed = this.cine.step === null || this.mode !== 'rest';
+      if (unfilmed || this.cueDone.has('review')) this.signals.add(`${sig}:review`);
+      if (unfilmed || this.cueDone.has('email')) this.signals.add(`${sig}:post`);
       if (this.signals.has(`${this.dispatching.sig}:ready`)) this.cineFeed({ type: 'reportReady' });
+      if (this.signals.has(`${this.dispatching.sig}:stamped`)) this.cineFeed({ type: 'stamped' });
       if (this.signals.has(this.dispatching.sig)) this.cineFeed({ type: 'mailed' });
       const done = this.signals.has(this.dispatching.sig) && !this.actorsById.analyst.busy && !this.actorsById.judge.busy;
       if (this.time > this.dispatching.until || done) {
-        this.signals.delete(this.dispatching.sig);
+        for (const x of ['', ':ready', ':stamped', ':review', ':post']) this.signals.delete(`${this.dispatching.sig}${x}`);
         this.dispatching = null;
         this.emit(true);
       }
       return;
     }
-    if (!this.dispatchQueue.length || (this.alert && this.time < this.alertUntil)) return;
+    if (!this.dispatchQueue.length || this.cinemaHoldsDispatch()) return;
+    const filming = this.cine.step !== null;
+    if (!filming && this.alert && this.time < this.alertUntil) return;
     const d = this.dispatchQueue[0];
     this.dispatchQueue = this.dispatchQueue.slice(1);
-    this.cineFeed({ type: 'dispatch', outcome: d.outcome, severity: d.severity });
+    this.cineFeed({ type: 'dispatch', outcome: d.outcome, severity: d.severity, incident: d.incident, recipients: d.recipients, errorKind: d.errorKind });
     if (this.mode !== 'rest') {
       this.cineFeed({ type: 'reportReady' });
+      this.cineFeed({ type: 'stamped' });
       this.cineFeed({ type: 'mailed' });
       // a pipeline owns the agents: the outbox still posts, and the channel says so
       if (d.outcome !== 'FILED') this.office.mail(d.severity, d.outcome === 'SENT' ? 'sent' : 'failed');
@@ -723,39 +783,90 @@ export class OfficeWorld {
       if (!tasks) continue;
       const a = this.actorsById[id];
       a.clear();
-      a.enqueue(tasks);
+      // filmed: a little slower, so the report and the Judge's review can be read
+      a.enqueue(filming ? paced(tasks, 1.35) : tasks);
       a.ambientLabel = plan.label;
     }
-    this.dispatching = { info: d, sig: `dispatch:${d.id}`, until: this.time + 40 };
+    this.dispatching = { info: d, sig: `dispatch:${d.id}`, until: this.time + (filming ? 60 : 40) };
     this.pushChannel('analyst', plan.label);
     this.emit(true);
   }
 
-  /** Follow simulated attacks with the camera (on by default). Turning it off ends the current shot. */
+  /** Follow attacks and training runs with the camera (on by default). Turning it off ends the current shot. */
   setFollowAttacks(on: boolean) {
     this.followAttacks = on;
     if (!on) this.stopCinema();
+    else this.trainingByUser = false;
     this.emit(true);
   }
 
-  /** Hand the camera back to the user, where it is now. Later attacks are followed again. */
+  /**
+   * Hand the camera back to the user, where it is now. Reactions held back for the camera play out at
+   * once. Later attacks (and the next training run) are followed again.
+   */
   stopCinema() {
-    if (this.cine.step === null) return;
-    this.cine = cineEvent(this.cine, { type: 'stop' }, this.time);
+    const filmingTraining = !!this.trainingShot && this.mode !== 'rest';
+    if (this.cine.step === null && !filmingTraining) return;
+    if (this.cine.step !== null) {
+      this.cine = cineEvent(this.cine, { type: 'stop' }, this.time);
+      this.releaseHeld();
+    }
+    if (filmingTraining) this.trainingByUser = true;
+    this.trainingShot = null;
     this.cineMove = null;
     this.cineShotKey = '';
+    this.relaxLimits();
     this.emit(true);
+  }
+
+  /** Play the alert reaction now (the camera stopped following, or the shot went past it). */
+  private releaseHeld() {
+    if (this.heldAlert) {
+      const a = this.heldAlert;
+      this.heldAlert = null;
+      this.cueDone.add('detect');
+      this.cueDone.add('alert');
+      this.playAlert(a, false);
+    }
+  }
+
+  /** The director's cues: what the office acts out when the camera arrives on a step's shot. */
+  private cue(step: string) {
+    if (this.cueDone.has(step)) return;
+    this.cueDone.add(step);
+    if (step === 'detect' && this.heldAlert) {
+      // the detection monitor turns red while the camera looks at it
+      for (const e of alertPlan(this.heldAlert).effects) this.applyEffect(e);
+      this.alertUntil = this.time + 30;
+    } else if (step === 'alert' && this.heldAlert) {
+      const a = this.heldAlert;
+      this.heldAlert = null;
+      this.playAlert(a, true);
+    } else if (step === 'report') {
+      this.runDispatch();
+    }
   }
 
   private cineFeed(e: CineEvent) {
     if (!this.followAttacks && e.type === 'attack') return;
     const before = this.cine.step;
     this.cine = cineEvent(this.cine, e, this.time);
-    if (this.cine.step !== before) {
-      this.follow = null;
-      this.camGoal = null;
-      this.emit(true);
+    if (this.cine.step !== before) this.onCineStep(before);
+  }
+
+  private onCineStep(before: string | null) {
+    if (before === null && this.cine.step !== null) {
+      // a new sequence
+      this.cueDone.clear();
+      this.burst = { requests: 0, flagged: 0 };
     }
+    if (this.cine.step === null) {
+      this.releaseHeld();
+      this.relaxLimits();
+    }
+    this.follow = null;
+    this.camGoal = null;
+    this.emit(true);
   }
 
   /** Backdrop behind the office (follows the app's light / dark theme). */
@@ -770,7 +881,7 @@ export class OfficeWorld {
 
   private startAttack(key: string, name: string, fromHere: boolean) {
     this.attack = { key, name, at: this.time, lastRecord: this.time };
-    this.cineFeed({ type: 'attack', threat: name });
+    this.cineFeed({ type: 'attack', threat: name, key });
     this.office.screens.hacker.set({ mode: 'attack', threat: name, lines: attackScript(name, key), target: 'lab web tier' });
     this.office.setRedTeam(true);
     this.hackerSay(fromHere ? `Launching ${name} against the lab…` : `Running ${name} in the lab`, 4.5);
@@ -786,10 +897,27 @@ export class OfficeWorld {
   }
 
   private raiseAlert(a: AlertInfo) {
-    this.cineFeed({ type: 'alert', threat: a.name, ip: a.ip });
+    this.cineFeed({ type: 'alert', threat: a.name, ip: a.ip, count: a.count, confidence: a.confidence });
     this.alert = { ...a, at: Date.now() };
     this.lastAlertWall = { name: a.name, at: Date.now() };
-    this.alertUntil = this.time + 14;
+    if (this.cine.step !== null && this.mode === 'rest' && !this.cueDone.has('alert')) {
+      // the camera is following this attack: the team reacts when the camera gets to the detection
+      if (!this.heldAlert) this.heldAlert = a;
+      this.alertUntil = this.time + 60;
+      this.emit(true);
+      return;
+    }
+    if (this.cine.step !== null && this.mode === 'rest') {
+      // the filmed team already reacted to this attack: a repeat hit only refreshes the alert
+      this.alertUntil = Math.max(this.alertUntil, this.time + 14);
+      this.emit(true);
+      return;
+    }
+    this.playAlert(a, false);
+  }
+
+  private playAlert(a: AlertInfo, filmed: boolean) {
+    this.alertUntil = this.time + (filmed ? 18 : 14);
     const plan = alertPlan(a);
     if (this.mode !== 'rest') {
       // a pipeline is being acted out: keep its screens, but the rack still flashes red
@@ -806,7 +934,7 @@ export class OfficeWorld {
       const tasks = plan.tasks[id];
       if (!tasks || busyWithReport.includes(id)) continue;
       a2.clear();
-      a2.enqueue(tasks);
+      a2.enqueue(filmed ? paced(tasks, 1.3) : tasks);
     }
     this.standup.busyUntil = -1;
     this.standup.speaker = null;
@@ -839,7 +967,13 @@ export class OfficeWorld {
       // everyone at the table, one speaker at a time
       if (free.length === AGENT_ORDER.length && this.time > this.standup.busyUntil) {
         const last = this.lastAlertWall;
-        const turn = standupTurn(this.standup.turn++, { ...this.socFacts, lastAlert: last && Date.now() - last.at < 3_600_000 ? { name: last.name, ago: (Date.now() - last.at) / 1000 } : null });
+        const turn = standupTurn(this.standup.turn, { ...this.socFacts, lastAlert: last && Date.now() - last.at < 3_600_000 ? { name: last.name, ago: (Date.now() - last.at) / 1000 } : null }, this.standup.round);
+        // the agenda is rebuilt from the latest facts each round, so the meeting moves on
+        this.standup.turn += 1;
+        if (this.standup.turn >= turn.agendaLength) {
+          this.standup.turn = 0;
+          this.standup.round += 1;
+        }
         this.standup.speaker = turn.speaker;
         this.standup.busyUntil = this.time + 0.8;
         for (const id of AGENT_ORDER) {
@@ -869,7 +1003,7 @@ export class OfficeWorld {
     if (this.time - this.socScreensAt < 0.6) return;
     this.socScreensAt = this.time;
     const logs = this.socLogs;
-    const alerting = this.alert && this.time < this.alertUntil - 6;
+    const alerting = this.alert && this.time < this.alertUntil - 6 && !(this.heldAlert && !this.cueDone.has('detect'));
     const lines = logs.slice(-18).map(logLine);
     const hits = logs.filter((l) => l.detected.length);
     const attacks = logs.filter((l) => l.attack);
@@ -1019,7 +1153,10 @@ export class OfficeWorld {
     });
     const dot = document.createElement('span');
     Object.assign(dot.style, { width: '7px', height: '7px', borderRadius: '50%', background: AGENTS[id].css, boxShadow: `0 0 8px ${AGENTS[id].css}` });
-    tag.append(dot, document.createTextNode(AGENTS[id].name));
+    const duty = document.createElement('span');
+    Object.assign(duty.style, { fontWeight: '500', opacity: '0.62' });
+    duty.textContent = `· ${AGENTS[id].duty}`;
+    tag.append(dot, document.createTextNode(AGENTS[id].name), duty);
     root.append(bubble, tag);
     const obj = new CSS2DObject(root);
     ch.labelAnchor.add(obj);
@@ -1130,8 +1267,14 @@ export class OfficeWorld {
     if (!this.paused) this.direct();
     if (this.cine.step !== null && !this.paused) {
       const before = this.cine.step;
+      const st = this.cine.step;
+      if ((st === 'detect' || st === 'alert' || st === 'report' || st === 'review' || st === 'email') && !this.cueDone.has(st) && this.time - this.cine.since > TIMING.travel + 2) this.cue(st);
       this.cine = cineTick(this.cine, this.time);
-      if (this.cine.step !== before) this.emit(true);
+      if (this.cine.step !== before) this.onCineStep(before);
+      else if (this.time - this.cineDetailAt > 0.5) {
+        this.cineDetailAt = this.time;
+        this.emit(false);
+      }
     }
     for (const id of AGENT_ORDER) this.actorsById[id].update(dt, this.time);
     this.updateHacker(dt, this.time);
@@ -1226,10 +1369,24 @@ export class OfficeWorld {
     if (c.z < minZ) c.z = minZ;
   }
 
-  /** One continuous camera move through the attack: ease between shots on a gentle arc, then drift. */
+  /** The shot the Follow camera is on: the attack sequence first, then the training beat. */
+  private currentShot(): { shot: Shot; key: string } | null {
+    if (this.cine.step !== null) {
+      const shot = shotFor(this.cine);
+      return shot ? { shot, key: `cine:${this.cine.step}:${shot.kind}` } : null;
+    }
+    if (this.trainingShot && this.followAttacks && !this.trainingByUser && this.mode !== 'rest') return this.trainingShot;
+    return null;
+  }
+
+  /**
+   * One continuous camera move: ease between shots on a gentle arc, then hold with a slow push-in.
+   * When a move lands, the attack sequence hears 'arrived' and the office plays the step's cue.
+   */
   private updateCinema(dt: number): boolean {
-    const shot = shotFor(this.cine);
-    if (!shot) return false;
+    const cur = this.currentShot();
+    if (!cur) return false;
+    const { shot, key } = cur;
     let goalPos: THREE.Vector3;
     let goalTarget: THREE.Vector3;
     if (shot.kind === 'fixed') {
@@ -1240,9 +1397,9 @@ export class OfficeWorld {
       goalTarget = new THREE.Vector3(a.pos.x, shot.lookUp, a.pos.y);
       goalPos = goalTarget.clone().add(new THREE.Vector3(...shot.offset));
     }
-    const key = `${this.cine.step}:${shot.kind}`;
     if (key !== this.cineShotKey) {
       this.cineShotKey = key;
+      this.cineArrived = false;
       const from = this.camera.position.clone();
       const fromTarget = this.controls.target.clone();
       const dist = from.distanceTo(goalPos) + fromTarget.distanceTo(goalTarget) * 0.5;
@@ -1250,7 +1407,7 @@ export class OfficeWorld {
       const out = Math.min(1, dist / 9);
       const ctrl = from.clone().add(goalPos).multiplyScalar(0.5).add(new THREE.Vector3(1.0, 1.1, 1.2).normalize().multiplyScalar(dist * 0.32 * out)).add(new THREE.Vector3(0, 0.6 + out * 1.6, 0));
       const ctrlTarget = fromTarget.clone().add(goalTarget).multiplyScalar(0.5);
-      this.cineMove = { fromPos: from, fromTarget, ctrl, ctrlTarget, t: 0, dur: moveSeconds(dist) };
+      this.cineMove = { fromPos: from, fromTarget, ctrl, ctrlTarget, t: 0, dur: dist < 0.05 ? 0 : moveSeconds(dist) };
       this.cineHold = 0;
     }
     const m = this.cineMove;
@@ -1263,9 +1420,13 @@ export class OfficeWorld {
       bez(m.fromPos, m.ctrl, goalPos, this.camera.position);
       bez(m.fromTarget, m.ctrlTarget, goalTarget, this.controls.target);
     } else {
+      if (!this.cineArrived) {
+        this.cineArrived = true;
+        this.onArrived();
+      }
       // hold: a slow push-in keeps the shot alive; tracking shots keep the agent framed
       this.cineHold += dt;
-      const push = Math.min(1, this.cineHold / 8) * 0.08;
+      const push = Math.min(1, this.cineHold / 10) * 0.06;
       const held = goalPos.clone().lerp(goalTarget, push);
       const f = 1 - Math.exp(-(shot.kind === 'track' ? 4 : 2.5) * dt);
       this.camera.position.lerp(held, f);
@@ -1275,8 +1436,49 @@ export class OfficeWorld {
     return true;
   }
 
+  /** The camera reached the attack step's shot: start the hold and play what it is there to show. */
+  private onArrived() {
+    const step = this.cine.step;
+    if (step === null) return;
+    this.cine = cineEvent(this.cine, { type: 'arrived' }, this.time);
+    if (step === 'detect' || step === 'alert' || step === 'report' || step === 'review' || step === 'email') this.cue(step);
+    this.emit(true);
+  }
+
+  /** After a cinematic shot, the orbit limits start wide enough to include it, then ease back. */
+  private relaxLimits() {
+    const off = this.camera.position.clone().sub(this.controls.target);
+    const az = Math.atan2(off.x, off.z);
+    const polar = Math.acos(Math.min(1, Math.max(-1, off.y / Math.max(1e-6, off.length()))));
+    this.limits = { minAz: Math.min(AZIMUTH[0], az - 0.02), maxAz: Math.max(AZIMUTH[1], az + 0.02), maxPolar: Math.max(1.38, polar + 0.02) };
+    this.applyLimits();
+  }
+
+  private applyLimits() {
+    this.controls.minAzimuthAngle = this.limits.minAz;
+    this.controls.maxAzimuthAngle = this.limits.maxAz;
+    this.controls.maxPolarAngle = this.limits.maxPolar;
+  }
+
+  private easeLimits(dt: number) {
+    const l = this.limits;
+    if (l.minAz >= AZIMUTH[0] && l.maxAz <= AZIMUTH[1] && l.maxPolar <= 1.38) return;
+    const step = 0.5 * dt;
+    l.minAz = Math.min(AZIMUTH[0], l.minAz + step);
+    l.maxAz = Math.max(AZIMUTH[1], l.maxAz - step);
+    l.maxPolar = Math.max(1.38, l.maxPolar - step);
+    this.applyLimits();
+  }
+
   private updateCamera(dt: number) {
-    if (this.cine.step !== null && this.updateCinema(dt)) return;
+    if (this.updateCinema(dt)) return;
+    if (this.cineShotKey) {
+      // a shot just ended (a training run finished, or the attack sequence wrapped up)
+      this.cineShotKey = '';
+      this.cineMove = null;
+      this.relaxLimits();
+    }
+    this.easeLimits(dt);
     this.walkCamera(dt);
     if (this.follow) {
       const a = this.actorsById[this.follow];
@@ -1307,6 +1509,29 @@ export class OfficeWorld {
     }
   }
 
+  private cinemaSnapshot(): CinemaSnapshot | null {
+    if (this.cine.step !== null) {
+      return {
+        kind: 'attack',
+        step: this.cine.step,
+        index: cineIndex(this.cine.step),
+        total: CINE_STEPS.length,
+        caption: cineCaption(this.cine),
+        detail: cineDetail(this.cine, this.burst),
+        steps: cineTracker(this.cine),
+      };
+    }
+    if (this.trainingShot && this.followAttacks && !this.trainingByUser && this.mode !== 'rest') {
+      const beat = this.story.beats[this.cursor];
+      if (!beat) return null;
+      const reached = this.story.beats.slice(0, this.cursor + 1).reduce((m, b) => Math.max(m, trainingStage(b.kind)), -1);
+      const steps = trainingTracker(beat.kind, reached);
+      const i = steps.findIndex((x) => x.state === 'current');
+      return { kind: 'training', step: beat.kind, index: i + 1, total: steps.length, caption: beat.title, detail: beat.narration, steps };
+    }
+    return null;
+  }
+
   private emit(force: boolean) {
     const agents = {} as Record<AgentId, AgentSnapshot>;
     for (const id of AGENT_ORDER) {
@@ -1334,11 +1559,9 @@ export class OfficeWorld {
       agents,
       board: this.board,
       followAttacks: this.followAttacks,
-      cinema: this.cine.step
-        ? { step: this.cine.step, index: cineIndex(this.cine.step), total: CINE_STEPS.length, caption: cineCaption(this.cine) }
-        : null,
+      cinema: this.cinemaSnapshot(),
     };
-    const key = JSON.stringify([soc, this.channel.length, snap.mode, snap.cursor, snap.total, snap.paused, snap.speed, snap.effectiveSpeed, agents, snap.board.detectionsLive, snap.board.tray, snap.board.stickies.length, snap.followAttacks, snap.cinema?.caption]);
+    const key = JSON.stringify([soc, this.channel.length, snap.mode, snap.cursor, snap.total, snap.paused, snap.speed, snap.effectiveSpeed, agents, snap.board.detectionsLive, snap.board.tray, snap.board.stickies.length, snap.followAttacks, snap.cinema?.caption, snap.cinema?.detail]);
     if (!force && key === this.lastSnap) return;
     this.lastSnap = key;
     this.callbacks.onSnapshot?.(snap);

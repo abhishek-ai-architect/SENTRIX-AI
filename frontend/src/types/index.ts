@@ -1141,6 +1141,7 @@ export interface ThreatSummary {
   description: string;
   surfaces: EmulationSurface[];
   learned_by: string;
+  first_document_id?: string | null;
   patterns: number;
   detectable_patterns: number;
   evidence_count: number;

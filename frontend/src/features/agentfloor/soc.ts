@@ -30,6 +30,32 @@ export interface SocLog {
   detected: { key: string; name: string; confidence: number }[];
 }
 
+/** A recent incident, for the stand-up recap. */
+export interface SocIncident {
+  id: string;
+  threat: string;
+  ip: string | null;
+  severity: string;
+  status: string;
+  technique?: string | null;
+  events: number;
+  /** Minutes since it was last updated. */
+  agoMin: number;
+  /** What happened to its alert email (unknown when it is older than the notification window). */
+  email: 'sent' | 'failed' | 'sending' | 'off' | 'none' | 'unknown';
+}
+
+/** A threat learned recently, for the stand-up. */
+export interface SocLearned {
+  name: string;
+  /** Hours since it was learned. */
+  agoHours: number;
+  source?: string | null;
+  detections: number;
+  simulatable: boolean;
+  technique?: string | null;
+}
+
 /** What the team knows, for the stand-up briefing. */
 export interface SocFacts {
   threats: number;
@@ -40,6 +66,10 @@ export interface SocFacts {
   documents: number;
   newest?: string;
   lastAlert?: { name: string; ago: number } | null;
+  /** Incidents from the last 24 h, newest first. */
+  incidents?: SocIncident[];
+  /** Threats learned in the last 7 days, newest first. */
+  learned?: SocLearned[];
 }
 
 export type SocContext = 'monitoring' | 'standup' | 'between' | 'waiting';
@@ -91,40 +121,130 @@ export function socRoutine(agent: AgentId, ctx: SocContext, waitingFor?: string)
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-/** What each agent says when it is their turn at the stand-up. */
-export function standupLine(agent: AgentId, turn: number, f: SocFacts): string {
-  const v = Math.floor(turn / AGENT_ORDER.length) % 2;
-  switch (agent) {
-    case 'analyst':
-      if (!f.threats) return 'The board is empty. Train a document and I will pull its attack techniques.';
-      return v === 0
-        ? `We know ${plural(f.threats, 'threat')} from ${plural(f.documents, 'document')}.${f.newest ? ` Newest: ${f.newest}.` : ''}`
-        : 'Logs are quiet. I am mapping our threats to MITRE ATT&CK while we wait.';
-    case 'detection':
-      if (f.lastAlert) return `Last alert: ${f.lastAlert.name}, ${Math.max(1, Math.round(f.lastAlert.ago / 60))} min ago. ${plural(f.detections, 'detection')} live.`;
-      return v === 0 ? `${plural(f.detections, 'detection')} are live on every log line. No alerts right now.` : 'I re-checked thresholds against normal traffic. False positives stay low.';
-    case 'engineer':
-      if (!f.ready) return 'No emulation is approved yet, so nothing can be simulated.';
-      return v === 0 ? `${plural(f.ready, 'emulation')} ready. Hit Simulate and the red team attacks the lab.` : 'Every emulation only writes synthetic lab telemetry. No real traffic leaves the sandbox.';
-    case 'judge':
-      if (f.approval) return `${plural(f.approval, 'emulation')} wait for your approval. I will not publish without it.`;
-      return v === 0 ? 'Every published emulation passed the sandbox, schema and recall checks.' : 'Reminder: responses stay simulated until an analyst approves them.';
+const ago = (min: number) => (min < 1 ? 'just now' : min < 60 ? `${Math.round(min)} min ago` : min < 1440 ? `${Math.round(min / 60)} h ago` : `${Math.round(min / 1440)} days ago`);
+const agoH = (h: number) => ago(h * 60);
+const STATUS_WORDS: Record<string, string> = {
+  NEW: 'still new, waiting for an analyst',
+  OPEN: 'open, waiting for an analyst',
+  INVESTIGATING: 'under investigation',
+  CONTAINED: 'contained: an analyst approved the response',
+  RESOLVED: 'resolved',
+  CLOSED: 'closed',
+};
+
+export interface StandupLine {
+  speaker: AgentId;
+  line: string;
+}
+
+/**
+ * The stand-up agenda: a short conversation about what actually happened. It recaps the latest
+ * incidents (what fired, how it was triaged, whether the email went out), then what the team learned
+ * recently (from which document, its detections, whether it can be replayed), then the approval queue.
+ * Generic lines only fill in when there is nothing new, and they rotate with `round` so the meeting
+ * does not repeat itself.
+ */
+export function standupAgenda(f: SocFacts, round = 0): StandupLine[] {
+  const out: StandupLine[] = [];
+  const say = (speaker: AgentId, line: string) => out.push({ speaker, line });
+  const incidents = f.incidents ?? [];
+  const learned = f.learned ?? [];
+
+  if (incidents.length) {
+    // rotate which incident leads the recap, newest first
+    const inc = incidents[round % Math.min(incidents.length, 3)];
+    say('detection', `Recap: ${inc.id}, ${inc.threat}${inc.ip ? ` from ${inc.ip}` : ''}, ${plural(inc.events, 'event')}, ${ago(inc.agoMin)}.`);
+    say('analyst', `I triaged it as ${inc.severity}${inc.technique ? `, MITRE ${inc.technique}` : ''}. It is ${STATUS_WORDS[inc.status] ?? inc.status.toLowerCase()}.`);
+    const mail: Record<SocIncident['email'], string | null> = {
+      sent: `The ${inc.severity} alert email for it went out after my review.`,
+      failed: 'Its alert email bounced. Someone should check Settings > Email.',
+      sending: 'Its alert email is on its way.',
+      off: 'Email alerts are off, so its report is filed in Reports.',
+      none: `No email for it: our rules do not send ${inc.severity} alerts right away.`,
+      unknown: null,
+    };
+    if (mail[inc.email]) say('judge', mail[inc.email]!);
+    else if (inc.status === 'NEW' || inc.status === 'OPEN' || inc.status === 'INVESTIGATING') say('judge', `Its response plan stays simulated until an analyst approves it.`);
+    if (incidents.length > 1 && round % 2 === 0) {
+      const counts = new Map<string, number>();
+      for (const i of incidents) counts.set(i.threat, (counts.get(i.threat) ?? 0) + 1);
+      const kinds = [...counts].slice(0, 3).map(([t, n]) => (n > 1 ? `${n}× ${t}` : t));
+      say('engineer', `${plural(incidents.length, 'incident')} in the last day: ${kinds.join(', ')}.`);
+    } else if (f.ready) {
+      say('engineer', `${plural(f.ready, 'emulation')} ready if you want to replay any of these in the lab.`);
+    }
+  } else if (f.lastAlert) {
+    say('detection', `Last alert: ${f.lastAlert.name}, ${ago(f.lastAlert.ago / 60)}. ${plural(f.detections, 'detection')} live.`);
   }
+
+  if (learned.length) {
+    const t = learned[round % Math.min(learned.length, 3)];
+    say('analyst', `New ${agoH(t.agoHours)}: we learned ${t.name}${t.source ? ` from "${t.source}"` : ''}${t.technique ? ` (${t.technique})` : ''}.`);
+    say('detection', t.detections ? `${t.name} has ${plural(t.detections, 'detection')} live on every request.` : `${t.name} has no live detection yet. I am on it.`);
+    say('engineer', t.simulatable ? `Its emulation is approved, so the red team can replay ${t.name} any time.` : `Its emulation is not approved yet, so we cannot replay it.`);
+  }
+
+  const approvals = f.approval ? `${plural(f.approval, 'emulation')} wait for your approval. I will not publish without it.` : null;
+
+  if (!out.length) {
+    // nothing new: the standing items, rotated so the meeting does not repeat itself
+    const v = round % 3;
+    if (!f.threats) say('analyst', 'The board is empty. Train a document and I will pull its attack techniques.');
+    else say('analyst', [
+      `We know ${plural(f.threats, 'threat')} from ${plural(f.documents, 'document')}.${f.newest ? ` Newest: ${f.newest}.` : ''}`,
+      'Logs are quiet. I am mapping our threats to MITRE ATT&CK while we wait.',
+      'No incidents today. I am reading the threat research for gaps.',
+    ][v]);
+    say('detection', [
+      `${plural(f.detections, 'detection')} are live on every log line. No alerts right now.`,
+      'I re-checked thresholds against normal traffic. False positives stay low.',
+      'Every analyst verdict tunes our detections. Keep them coming.',
+    ][v]);
+    say('engineer', f.ready ? [
+      `${plural(f.ready, 'emulation')} ready. Hit Simulate and the red team attacks the lab.`,
+      'Every emulation only writes synthetic lab telemetry. No real traffic leaves the sandbox.',
+      'Try Live attack mode for random attacks, like a real production day.',
+    ][v] : 'No emulation is approved yet, so nothing can be simulated.');
+    if (!approvals) say('judge', [
+      'Every published emulation passed the sandbox, schema and recall checks.',
+      'Reminder: responses stay simulated until an analyst approves them.',
+      'Alert emails go out only after I review the report.',
+    ][v]);
+  }
+  if (approvals) say('judge', approvals);
+  return out;
+}
+
+/** Kept for callers that ask for one agent's line. */
+export function standupLine(agent: AgentId, turn: number, f: SocFacts): string {
+  const agenda = standupAgenda(f, Math.floor(turn / AGENT_ORDER.length));
+  return agenda.find((l) => l.speaker === agent)?.line ?? agenda[0].line;
 }
 
 /** One stand-up turn: the speaker talks, the others listen from their seats at the table. */
-export function standupTurn(turn: number, f: SocFacts): { speaker: AgentId; line: string; tasks: Record<AgentId, Task[]> } {
-  const speaker = AGENT_ORDER[turn % AGENT_ORDER.length];
-  const line = standupLine(speaker, turn, f);
+export function standupTurn(turn: number, f: SocFacts, round = 0): { speaker: AgentId; line: string; tasks: Record<AgentId, Task[]>; agendaLength: number } {
+  const agenda = standupAgenda(f, round);
+  const { speaker, line } = agenda[turn % agenda.length];
   const tasks = {} as Record<AgentId, Task[]>;
+  const talk = Math.min(5.5, Math.max(3.4, line.length / 18));
   for (const a of AGENT_ORDER) {
     const at: Task = { kind: 'goto', spot: MEETING_SEAT[a] };
     tasks[a] =
       a === speaker
-        ? [at, { kind: 'act', activity: 'talk', duration: 3.6, look: 'meetingN', mood: 'neutral', say: line }]
-        : [at, { kind: 'face', target: speaker }, { kind: 'act', activity: (turn + a.length) % 3 === 0 ? 'nod' : 'idle', duration: 3.6, look: speaker, mood: 'focused' }];
+        ? [at, { kind: 'act', activity: 'talk', duration: talk, look: 'meetingN', mood: 'neutral', say: line }]
+        : [at, { kind: 'face', target: speaker }, { kind: 'act', activity: (turn + a.length) % 3 === 0 ? 'nod' : 'idle', duration: talk, look: speaker, mood: 'focused' }];
   }
-  return { speaker, line, tasks };
+  return { speaker, line, tasks, agendaLength: agenda.length };
+}
+
+/** Slow a routine down (or speed it up) while the camera films it: scales every duration and timeout. */
+export function paced(tasks: Task[], k: number): Task[] {
+  if (k === 1) return tasks;
+  return tasks.map((t) => {
+    if ('duration' in t && typeof t.duration === 'number') return { ...t, duration: t.duration * k } as Task;
+    if ('timeout' in t && typeof t.timeout === 'number') return { ...t, timeout: t.timeout * k } as Task;
+    return t;
+  });
 }
 
 export interface AlertInfo {
@@ -295,11 +415,12 @@ export function dispatchPlan(d: DispatchInfo): { tasks: Partial<Record<AgentId, 
     { kind: 'goto', spot: HOME.analyst.seat, sit: true },
     { kind: 'effect', effect: screen('analyst', 'Writing the attack report…') },
     { kind: 'say', text: intro, duration: 2.4, mood: 'focused' },
-    { kind: 'work', activity: 'type', duration: 2.4, open: false, mood: 'focused' },
+    { kind: 'work', activity: 'type', duration: 3.2, open: false, mood: 'focused' },
   ];
   if (d.outcome === 'FILED') {
     analyst.push(
       { kind: 'effect', effect: screen('analyst', dispatchFooter(d), true) },
+      { kind: 'signal', name: `${sig}:ready` },
       { kind: 'stand' },
       { kind: 'hold', prop: 'folder' },
       { kind: 'goto', spot: 'bookshelf' },
@@ -332,12 +453,18 @@ export function dispatchPlan(d: DispatchInfo): { tasks: Partial<Record<AgentId, 
   const judge: Task[] = [
     { kind: 'await', name: ready, timeout: 25 },
     { kind: 'goto', spot: HOME.judge.seat, sit: true },
+    // the world gives the go when the camera is on the Judge's desk (at once when nobody films)
+    { kind: 'await', name: `${sig}:review`, timeout: 12 },
     { kind: 'effect', effect: screen('judge', 'Reviewing: TLP:AMBER · indicators defanged') },
-    { kind: 'act', activity: 'read', duration: 1.8, look: 'screen', mood: 'focused', say: 'Checked: TLP:AMBER, indicators defanged, response marked for approval.' },
-    { kind: 'act', activity: 'stamp', duration: 0.9, look: 'down', mood: 'focused' },
+    { kind: 'act', activity: 'read', duration: 2.6, look: 'screen', mood: 'focused', say: 'TLP:AMBER marked. Indicators defanged. Response marked for analyst approval.' },
+    { kind: 'act', activity: 'stamp', duration: 1.1, look: 'down', mood: 'focused' },
+    { kind: 'effect', effect: screen('judge', '✓ Approved by the Judge · sending', true) },
+    { kind: 'signal', name: `${sig}:stamped` },
+    { kind: 'say', text: 'Approved. Sending it out.', duration: 1.6, mood: 'happy' },
     { kind: 'stand' },
     { kind: 'hold', prop: 'envelope' },
     { kind: 'goto', spot: 'outbox', hurry: d.severity === 'CRITICAL' },
+    { kind: 'await', name: `${sig}:post`, timeout: 8 },
     { kind: 'act', activity: 'insert', duration: 1.1, look: 'outbox', mood: 'focused' },
     { kind: 'hold', prop: null },
     { kind: 'effect', effect: { type: 'mail', severity: d.severity, outcome: ok ? 'sent' : 'failed' } },
