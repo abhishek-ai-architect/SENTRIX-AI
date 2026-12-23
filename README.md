@@ -74,6 +74,34 @@ A live 3D office where the four agents act out each training run as it happens, 
   <img src="docs/assets/screenshots/agent-floor-3d.png" alt="3D Agent Floor with the four AI agents and the red-team attacker" width="900" />
 </p>
 
+**Threat Analyst vs Detection Engineer.** The Threat Analyst works out *what the attack is* (technique, behaviour, MITRE mapping) and, in SOC mode, triages alerts and writes the attack report. The Detection Engineer works out *how to spot it in logs* (signatures, indicators, thresholds tested against normal traffic) and raises the alert when one fires. Each agent's name tag on the floor shows its two jobs.
+
+**Follow camera with live labels.** With *Follow attacks* on, the camera films every attack in one continuous shot: the red-team screen → the server access log → the Detection Engineer's screen → the alert → triage → the analyst writing the report → the Judge reading and stamping it → the email outbox → the whole office. The office waits for the camera, so each screen is on view while it changes. A label under the shot says what is happening, what is on screen (with live data such as request counts, confidence, source IP, incident and recipients), and which of the 9 steps is current. Training runs are followed beat by beat with a 6-stage tracker. *Take control* hands the camera back at any time.
+
+<p align="center">
+  <img src="docs/assets/screenshots/agent-floor-follow-camera.png" alt="Follow camera on the Judge reviewing an attack report, with the live step label" width="900" />
+</p>
+
+**Stand-up and training finale.** When traffic is quiet, the team's stand-up talks about what actually happened: the latest incidents (severity, MITRE technique, status, whether the alert email went out), threats learned this week and emulations waiting for approval. Each round covers something different. When a training run is published (after you approve its emulations), the team celebrates, the camera returns to the whole office and the label reads **Training completed successfully** with what the run taught.
+
+<p align="center">
+  <img src="docs/assets/screenshots/agent-floor-training-complete.png" alt="Agent Floor after a training run: Training completed successfully, with every stage done" width="900" />
+</p>
+
+**Simulate attacks.** Every learned threat with an approved emulation can be run from the floor, or let *Live attack mode* launch random ones. The list is searchable, filterable (All, New, Web, Host & network) and paged, so it stays usable as SENTRIX learns more. Threats learned in the last 48 hours carry a **NEW** tag and come first. Learned threats that cannot run yet are listed with the reason (waiting for approval, or no log detection learned yet).
+
+<p align="center">
+  <img src="docs/assets/screenshots/simulate-attacks.png" alt="Simulate attacks: search, filters, NEW tags, pagination and learned threats not ready yet" width="900" />
+</p>
+
+### Live AI Investigation (`/incidents/{id}` → *Run AI Investigation*)
+
+The Triage, Investigation and Response agents run live in a modal: each stage and its reasoning appear as they happen, then an attack report: summary with severity, MITRE technique and confidence, what happened, attacker profile (simulated location, network, reputation), timeline, indicators, ranked hypotheses, impact, root cause, a NIST SP 800-61r2 response plan (contain, eradicate, recover; simulated until an analyst approves it) and recommendations. Agents use the model set in **Settings > AI Models**; without one, the offline engine writes a grounded report. Findings are saved to the incident, and every report can be downloaded as a branded **PDF** or **Excel** workbook from *Reports*.
+
+<p align="center">
+  <img src="docs/assets/screenshots/ai-investigation-report.png" alt="Live AI investigation report with summary, attacker profile, impact and root cause" width="900" />
+</p>
+
 ### SOC Assistant (`/assistant`)
 
 Ask about incidents, learned attacks or how to respond. Answers stream in word by word and stay short: a two- or three-sentence answer, then live blocks the server fills from the database (incident tables, key log evidence, steps, charts, follow-up questions). **Key evidence** shows the few log lines that matter, with the matching part highlighted, and links to the full attack report. A question asked again in different words is answered from a semantic cache, while its tables and evidence are still read live. Press **Stop** to cancel an answer.
@@ -132,7 +160,11 @@ Set up SMTP with seven fields (host, port, Use TLS, username, password, from ema
   - Administrators can **Delete all** records on Knowledge Base, Security Events and Incidents (which also removes their agent runs). A typed `DELETE ALL` confirmation is required, each wipe runs in one database transaction, and it is recorded in the audit log.
 - **Threat Emulation Lab & Agent Floor**:
   - Training runs a four-agent LangGraph pipeline (Threat Analyst, Detection Engineer, Emulation Engineer, Judge) that learns new threats, writes validated detections and sandboxed attack emulations.
-  - Emulations are published only after an administrator approves them; the 3D Agent Floor shows every step live.
+  - Emulations are published only after an administrator approves them; the 3D Agent Floor shows every step live, with a follow camera, live step labels and a *Training completed successfully* finale.
+  - Searchable, paged *Simulate attacks* list with NEW tags for recently learned threats.
+- **Live AI Investigation & Report Exports**:
+  - Streamed agent reasoning and a full attack report per incident, with a simulated NIST response plan that needs analyst approval.
+  - PDF and Excel exports of attack reports, including the AI findings.
 - **Interactive SOC AI Assistant**:
   - Streamed, concise answers with live incident tables, key log evidence and follow-up questions; grounded citations link to indexed NIST playbooks and MITRE guidance.
   - Semantic answer cache: the same question in other words is answered instantly, with data blocks still read live.
@@ -217,7 +249,7 @@ Keys can alternatively be supplied as environment variables (`OPENROUTER_API_KEY
 
 ### Step 3d: Approve and Simulate a Learned Threat
 1. Open **Learned Detections > Threats & emulations** and pick a threat. Read its detections and the emulation code, check the sandbox run and verification, then **Approve & publish** (or **Reject**, edit the code, or **Rebuild with AI**).
-2. Open **Agent Floor** (`/knowledge/agents`) and click **Simulate here** on an approved threat. The red-team character runs it in the lab, its synthetic logs stream into `/logs`, and the agents catch it with the patterns they learned.
+2. Open **Agent Floor** (`/knowledge/agents`) and pick the threat under **Simulate attacks** (search for it, or filter *New*). The red-team character runs it in the lab, its synthetic logs stream into `/logs`, and the agents catch it with the patterns they learned. With *Follow attacks* on, the camera walks you through every step, from the hacker's screen to the alert email.
 
 ### Step 3e (Optional): Email Alerts
 1. Open **Settings > Email** (`/settings/email`), fill in the seven SMTP fields (for Gmail: `smtp.gmail.com`, port `587`, Use TLS on, and an app password) and click **Save & Test**.
